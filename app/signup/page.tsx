@@ -150,18 +150,36 @@ export default function SignupPage() {
 
       if (!res.ok) {
         const result = await res.json()
-        if (result.requiresEmailConfirmation || result.code === 'AUTH_USER_NOT_FOUND') {
-          // Email sent — move to done step
-          setStep(4)
+        if (!(result.requiresEmailConfirmation || result.code === 'AUTH_USER_NOT_FOUND')) {
+          setError(result.error || 'Failed to save account.')
           setLoading(false)
           return
         }
-        setError(result.error || 'Failed to save account.')
-        setLoading(false)
+        // Otherwise fall through: the signup data is effectively saved and we
+        // still need to decide between the email step and going straight in.
+      }
+
+      // If Supabase returned a live session, the project has email confirmation
+      // turned OFF, so the account is already active and NO confirmation email
+      // is sent. Don't strand the user on a "check your email" screen waiting
+      // for a link that will never arrive — finish registration now and take
+      // them straight into club setup. Only when there's no session (email
+      // confirmation required) do we show the check-your-email step.
+      if (authData.session) {
+        try {
+          await fetch('/api/auth/complete-signup', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+          })
+        } catch {
+          // Profile will otherwise be created on first login; onboarding still works.
+        }
+        router.push('/onboarding')
+        router.refresh()
         return
       }
 
-      // Move to done step
+      // No session → email confirmation is enabled; show the check-email step.
       setStep(4)
       setLoading(false)
     } catch (err: any) {

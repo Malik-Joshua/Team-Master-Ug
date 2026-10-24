@@ -63,6 +63,13 @@ export default function LoginPage() {
         setPendingSignup(true)
         setPendingEmail(params.get('email'))
       }
+      // Surface outcomes from the /auth/confirm email-link callback.
+      const confirmError = params.get('error')
+      if (confirmError === 'confirmation_failed' || confirmError === 'invalid_confirmation_link') {
+        setError('That confirmation link is invalid or has expired. If your account is already confirmed, just sign in below; otherwise sign up again to get a fresh link.')
+      } else if (confirmError === 'signup_incomplete') {
+        setError('Your email is confirmed, but your signup details expired. Please sign up again to finish setting up your club.')
+      }
     }
   }, [])
 

@@ -20,6 +20,7 @@ interface Player {
   phone?: string
   profile_picture_url?: string | null
   jersey_number?: number | string | null
+  player_number_display?: string | null
   games_played?: number
   tries?: number
   tackles?: number
@@ -625,6 +626,9 @@ export default function PlayersPage() {
                     )}
                     <div>
                       <p className="font-semibold text-tm-text-1">{player.name}</p>
+                      {player.player_number_display && (
+                        <p className="text-xs font-mono text-tm-secondary">{player.player_number_display}</p>
+                      )}
                       <p className="text-sm text-tm-text-3">{player.email}</p>
                     </div>
                   </div>
@@ -719,6 +723,7 @@ export default function PlayersPage() {
               <thead className="bg-tm-surface-hover">
                 <tr>
                   <th className="px-6 py-4 text-left text-xs font-bold text-tm-text-1 uppercase">Player</th>
+                  <th className="px-6 py-4 text-left text-xs font-bold text-tm-text-1 uppercase">Number</th>
                   <th className="px-6 py-4 text-left text-xs font-bold text-tm-text-1 uppercase">Position</th>
                   <th className="px-6 py-4 text-left text-xs font-bold text-tm-text-1 uppercase">Status</th>
                   <th className="px-6 py-4 text-left text-xs font-bold text-tm-text-1 uppercase">Games</th>
@@ -731,7 +736,7 @@ export default function PlayersPage() {
               <tbody className="divide-y divide-tm-border">
                 {filteredPlayers.length === 0 ? (
                   <tr>
-                    <td colSpan={8} className="px-6 py-12 text-center text-tm-text-3">No players found</td>
+                    <td colSpan={9} className="px-6 py-12 text-center text-tm-text-3">No players found</td>
                   </tr>
                 ) : (
                   filteredPlayers.map((player) => (
@@ -756,6 +761,7 @@ export default function PlayersPage() {
                           </div>
                         </div>
                       </td>
+                      <td className="px-6 py-4 text-sm font-mono text-tm-secondary whitespace-nowrap">{player.player_number_display || '—'}</td>
                       <td className="px-6 py-4 text-sm text-tm-text-3 capitalize">{formatPlayerPosition(player.position)}</td>
                       <td className="px-6 py-4">
                         <span className={`px-3 py-1 rounded-full text-xs font-medium ${player.status === 'active' ? 'bg-success/10 text-success' : player.status === 'injured' ? 'bg-[#E05757]/10 text-[#E05757]' : 'bg-warning/10 text-warning'}`}>
@@ -968,6 +974,9 @@ export default function PlayersPage() {
                 )}
                 <div>
                   <h4 className="text-xl font-bold text-tm-text-1">{selectedPlayer.name}</h4>
+                  {selectedPlayer.player_number_display && (
+                    <p className="text-sm font-mono text-tm-secondary">Player No. {selectedPlayer.player_number_display}</p>
+                  )}
                   <p className="text-sm text-tm-text-3">{selectedPlayer.email}</p>
                   {selectedPlayer.phone && <p className="text-sm text-tm-text-3">{selectedPlayer.phone}</p>}
                 </div>

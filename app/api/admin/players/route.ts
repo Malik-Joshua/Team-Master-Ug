@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { createClient as createServiceClient } from '@supabase/supabase-js'
+import { formatPlayerNumber } from '@/lib/playerNumber'
 
 export const dynamic = 'force-dynamic'
 
@@ -194,6 +195,17 @@ export async function GET(request: NextRequest) {
       statsByPlayer.set(stat.player_id, entry)
     })
 
+    // Club name drives the player-number prefix (e.g. SBP-0001). One lookup,
+    // used for every row below.
+    const { data: clubRow } = await supabaseAdmin
+      .from('club_settings')
+      .select('club_nickname')
+      .order('updated_at', { ascending: false, nullsFirst: false })
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle()
+    const clubName = clubRow?.club_nickname || null
+
     // Format players data (using validPlayers instead of players)
     const formattedPlayers = validPlayers.map((player: any) => {
       const details = playerDetailsMap[player.user_id] || {}
@@ -207,6 +219,10 @@ export async function GET(request: NextRequest) {
         profile_picture_url: player.profile_picture_url || null,
         position: details.position || player.position || '',
         category: details.category || '',
+        // Permanent club player number (migration 063). Null until that
+        // migration runs; formatted with the club prefix, e.g. SBP-0001.
+        player_number: details.player_number ?? null,
+        player_number_display: formatPlayerNumber(details.player_number, clubName),
         jersey_number: details.jersey_number || null,
         date_of_birth: details.date_of_birth || '',
         height_cm: details.height_cm || null,

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { createClient as createServiceClient } from '@supabase/supabase-js'
 import { formatPlayerNumber } from '@/lib/playerNumber'
+import { ageGroupFor, getCurrentSeasonYear } from '@/lib/ageGroups'
 
 export const dynamic = 'force-dynamic'
 
@@ -195,16 +196,20 @@ export async function GET(request: NextRequest) {
       statsByPlayer.set(stat.player_id, entry)
     })
 
-    // Club name drives the player-number prefix (e.g. SBP-0001). One lookup,
-    // used for every row below.
+    // Club settings drive the player-number prefix (e.g. SBP-0001) and the
+    // age-group cut-off. One lookup ('*' so age_cutoff_* read safely before
+    // migration 064), used for every row below.
     const { data: clubRow } = await supabaseAdmin
       .from('club_settings')
-      .select('club_nickname')
+      .select('*')
       .order('updated_at', { ascending: false, nullsFirst: false })
       .order('created_at', { ascending: false })
       .limit(1)
       .maybeSingle()
     const clubName = clubRow?.club_nickname || null
+    const cutoffMonth = clubRow?.age_cutoff_month ?? 1
+    const cutoffDay = clubRow?.age_cutoff_day ?? 1
+    const seasonYear = getCurrentSeasonYear(clubRow?.season_start_month)
 
     // Format players data (using validPlayers instead of players)
     const formattedPlayers = validPlayers.map((player: any) => {
@@ -225,6 +230,8 @@ export async function GET(request: NextRequest) {
         player_number_display: formatPlayerNumber(details.player_number, clubName),
         jersey_number: details.jersey_number || null,
         date_of_birth: details.date_of_birth || '',
+        // Auto-calculated age group from DOB + club cut-off (null if no DOB).
+        age_group: ageGroupFor(details.date_of_birth || player.birth_date, seasonYear, cutoffMonth, cutoffDay),
         height_cm: details.height_cm || null,
         weight_kg: details.weight_kg || null,
         status: player.status || 'active',

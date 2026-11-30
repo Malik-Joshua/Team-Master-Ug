@@ -21,6 +21,7 @@ interface Player {
   profile_picture_url?: string | null
   jersey_number?: number | string | null
   player_number_display?: string | null
+  age_group?: string | null
   games_played?: number
   tries?: number
   tackles?: number
@@ -636,6 +637,11 @@ export default function PlayersPage() {
                     <span className="px-2 py-1 rounded-full bg-tm-surface-hover text-tm-text-1 capitalize">
                       {formatPlayerPosition(player.position)}
                     </span>
+                    {player.age_group && (
+                      <span className="px-2 py-1 rounded-full font-semibold bg-tm-secondary/10 text-tm-secondary">
+                        {player.age_group}
+                      </span>
+                    )}
                     <span className={`px-2 py-1 rounded-full font-medium ${
                       player.status === 'active'
                         ? 'bg-success/10 text-success'
@@ -762,7 +768,12 @@ export default function PlayersPage() {
                         </div>
                       </td>
                       <td className="px-6 py-4 text-sm font-mono text-tm-secondary whitespace-nowrap">{player.player_number_display || '—'}</td>
-                      <td className="px-6 py-4 text-sm text-tm-text-3 capitalize">{formatPlayerPosition(player.position)}</td>
+                      <td className="px-6 py-4 text-sm text-tm-text-3">
+                        <span className="capitalize">{formatPlayerPosition(player.position)}</span>
+                        {player.age_group && (
+                          <span className="ml-2 inline-block px-2 py-0.5 rounded-full text-[11px] font-semibold bg-tm-secondary/10 text-tm-secondary align-middle">{player.age_group}</span>
+                        )}
+                      </td>
                       <td className="px-6 py-4">
                         <span className={`px-3 py-1 rounded-full text-xs font-medium ${player.status === 'active' ? 'bg-success/10 text-success' : player.status === 'injured' ? 'bg-[#E05757]/10 text-[#E05757]' : 'bg-warning/10 text-warning'}`}>
                           {player.status}
@@ -976,6 +987,9 @@ export default function PlayersPage() {
                   <h4 className="text-xl font-bold text-tm-text-1">{selectedPlayer.name}</h4>
                   {selectedPlayer.player_number_display && (
                     <p className="text-sm font-mono text-tm-secondary">Player No. {selectedPlayer.player_number_display}</p>
+                  )}
+                  {selectedPlayer.age_group && (
+                    <p className="text-sm text-tm-text-3">Age group: <span className="font-semibold text-tm-secondary">{selectedPlayer.age_group}</span></p>
                   )}
                   <p className="text-sm text-tm-text-3">{selectedPlayer.email}</p>
                   {selectedPlayer.phone && <p className="text-sm text-tm-text-3">{selectedPlayer.phone}</p>}

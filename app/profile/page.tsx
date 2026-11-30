@@ -9,6 +9,7 @@ import RoleCard from '@/components/RoleCard'
 import ClubColorPicker from '@/components/ui/ClubColorPicker'
 import ProfileBackdrop from '@/components/ProfileBackdrop'
 import ChangePasswordCard from '@/components/ChangePasswordCard'
+import { formatCutoff } from '@/lib/ageGroups'
 
 
 export default function ProfilePage() {
@@ -40,6 +41,32 @@ export default function ProfilePage() {
   const [editingTheme, setEditingTheme] = useState(false)
   const [themeDraft, setThemeDraft] = useState('#0ea5e9')
   const [savingTheme, setSavingTheme] = useState(false)
+
+  // Age-group cut-off editing (admin only) — the date age groups are
+  // calculated against each season (default 1 January).
+  const [editingCutoff, setEditingCutoff] = useState(false)
+  const [cutoffMonthDraft, setCutoffMonthDraft] = useState(1)
+  const [cutoffDayDraft, setCutoffDayDraft] = useState(1)
+  const [savingCutoff, setSavingCutoff] = useState(false)
+
+  const handleSaveCutoff = async () => {
+    setSavingCutoff(true)
+    try {
+      const res = await fetch('/api/club/update-age-cutoff', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ month: cutoffMonthDraft, day: cutoffDayDraft }),
+      })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || 'Failed to save cut-off')
+      setClub((prev: any) => ({ ...(prev || {}), age_cutoff_month: data.age_cutoff_month, age_cutoff_day: data.age_cutoff_day }))
+      setEditingCutoff(false)
+    } catch (err: any) {
+      alert(`Error: ${err.message}`)
+    } finally {
+      setSavingCutoff(false)
+    }
+  }
 
   const handleSaveTheme = async () => {
     setSavingTheme(true)
@@ -196,7 +223,7 @@ export default function ProfilePage() {
         let clubError: any
         ;({ data: clubData, error: clubError } = await supabase
           .from('club_settings')
-          .select('club_nickname, club_slogan, badge_url, league, primary_color')
+          .select('*')
           .order('updated_at', { ascending: false, nullsFirst: false })
           .order('created_at', { ascending: false })
           .limit(1)
@@ -298,7 +325,7 @@ export default function ProfilePage() {
       let clubError: any
       ;({ data: clubData, error: clubError } = await supabase
         .from('club_settings')
-        .select('club_nickname, club_slogan, badge_url, league, primary_color')
+        .select('*')
         .order('updated_at', { ascending: false, nullsFirst: false })
         .order('created_at', { ascending: false })
         .limit(1)
@@ -547,6 +574,67 @@ export default function ProfilePage() {
                     className="flex-shrink-0 text-xs font-medium text-tm-text-3 underline decoration-dotted hover:text-tm-text-1"
                   >
                     Change theme
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Age-group cut-off — admin only. The date U13–U19/Senior groups
+              are auto-calculated against each season (default 1 January). */}
+          {user.role === 'admin' && (
+            <div className="border-t border-tm-border px-5 py-4 sm:px-6">
+              {editingCutoff ? (
+                <div className="space-y-3">
+                  <p className="text-xs font-semibold uppercase tracking-wider text-tm-text-3">Age Group Cut-off</p>
+                  <p className="text-[11px] text-tm-text-3">Each player&apos;s age group (U13–U19, Senior) is calculated from their date of birth as at this date, every season.</p>
+                  <div className="flex items-center gap-2">
+                    <select
+                      value={cutoffMonthDraft}
+                      onChange={(e) => setCutoffMonthDraft(parseInt(e.target.value, 10))}
+                      className="tm-input w-auto"
+                    >
+                      {['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'].map((m, i) => (
+                        <option key={m} value={i + 1}>{m}</option>
+                      ))}
+                    </select>
+                    <input
+                      type="number"
+                      min={1}
+                      max={31}
+                      value={cutoffDayDraft}
+                      onChange={(e) => setCutoffDayDraft(Math.min(31, Math.max(1, parseInt(e.target.value, 10) || 1)))}
+                      className="tm-input w-20"
+                    />
+                  </div>
+                  <div className="flex gap-2 pt-1">
+                    <button
+                      onClick={handleSaveCutoff}
+                      disabled={savingCutoff}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-tm-secondary px-3 py-2 text-sm font-semibold text-tm-on-secondary transition-opacity hover:opacity-90 disabled:opacity-50"
+                    >
+                      <Save className="h-3.5 w-3.5" /> {savingCutoff ? 'Saving…' : 'Save cut-off'}
+                    </button>
+                    <button
+                      onClick={() => setEditingCutoff(false)}
+                      disabled={savingCutoff}
+                      className="rounded-lg border border-tm-border px-3 py-2 text-sm font-medium text-tm-text-1 transition-colors hover:bg-tm-surface-hover"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <p className="text-xs font-semibold uppercase tracking-wider text-tm-text-3">Age Group Cut-off</p>
+                    <p className="text-sm text-tm-text-1">{formatCutoff(club?.age_cutoff_month ?? 1, club?.age_cutoff_day ?? 1)}</p>
+                  </div>
+                  <button
+                    onClick={() => { setCutoffMonthDraft(club?.age_cutoff_month ?? 1); setCutoffDayDraft(club?.age_cutoff_day ?? 1); setEditingCutoff(true) }}
+                    className="flex-shrink-0 text-xs font-medium text-tm-text-3 underline decoration-dotted hover:text-tm-text-1"
+                  >
+                    Change
                   </button>
                 </div>
               )}

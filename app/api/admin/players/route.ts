@@ -3,6 +3,7 @@ import { createClient } from '@/lib/supabase/server'
 import { createClient as createServiceClient } from '@supabase/supabase-js'
 import { formatPlayerNumber } from '@/lib/playerNumber'
 import { ageGroupFor, getCurrentSeasonYear } from '@/lib/ageGroups'
+import { squadName } from '@/lib/squads'
 
 export const dynamic = 'force-dynamic'
 
@@ -215,6 +216,8 @@ export async function GET(request: NextRequest) {
     const formattedPlayers = validPlayers.map((player: any) => {
       const details = playerDetailsMap[player.user_id] || {}
       const playerStats = statsByPlayer.get(player.user_id)
+      const ageGroup = ageGroupFor(details.date_of_birth || player.birth_date, seasonYear, cutoffMonth, cutoffDay)
+      const gender = details.gender || null
       return {
         id: player.user_id || player.id,
         user_id: player.user_id,
@@ -231,7 +234,10 @@ export async function GET(request: NextRequest) {
         jersey_number: details.jersey_number || null,
         date_of_birth: details.date_of_birth || '',
         // Auto-calculated age group from DOB + club cut-off (null if no DOB).
-        age_group: ageGroupFor(details.date_of_birth || player.birth_date, seasonYear, cutoffMonth, cutoffDay),
+        age_group: ageGroup,
+        gender,
+        // Squad = age group + gender, e.g. "Senior Women" (null if either missing).
+        squad: squadName(ageGroup, gender),
         height_cm: details.height_cm || null,
         weight_kg: details.weight_kg || null,
         status: player.status || 'active',

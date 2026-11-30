@@ -22,6 +22,8 @@ interface Player {
   jersey_number?: number | string | null
   player_number_display?: string | null
   age_group?: string | null
+  gender?: 'male' | 'female' | null
+  squad?: string | null
   games_played?: number
   tries?: number
   tackles?: number
@@ -57,6 +59,7 @@ export default function PlayersPage() {
   const [loading, setLoading] = useState(true)
   const [searchTerm, setSearchTerm] = useState('')
   const [filterStatus, setFilterStatus] = useState<string>('all')
+  const [squadFilter, setSquadFilter] = useState<string>('all')
   const [showAddModal, setShowAddModal] = useState(false)
   const [showEditModal, setShowEditModal] = useState(false)
   const [showViewModal, setShowViewModal] = useState(false)
@@ -68,6 +71,7 @@ export default function PlayersPage() {
     phone: '',
     position: '',
     category: 'forwards' as 'forwards' | 'backs',
+    gender: '' as '' | 'male' | 'female',
     jersey_number: '',
     date_of_birth: '',
     height_cm: '',
@@ -400,6 +404,7 @@ export default function PlayersPage() {
           phone: playerForm.phone,
           position: playerForm.position,
           category: playerForm.category,
+          gender: playerForm.gender || undefined,
           jersey_number: playerForm.jersey_number ? parseInt(playerForm.jersey_number) : undefined,
           date_of_birth: playerForm.date_of_birth || undefined,
           height_cm: playerForm.height_cm ? parseInt(playerForm.height_cm) : undefined,
@@ -511,7 +516,8 @@ export default function PlayersPage() {
   const filteredPlayers = players.filter((player) => {
     const matchesSearch = player.name.toLowerCase().includes(searchTerm.toLowerCase()) || (player.position || '').toLowerCase().includes(searchTerm.toLowerCase()) || player.email.toLowerCase().includes(searchTerm.toLowerCase())
     const matchesFilter = filterStatus === 'all' || player.status === filterStatus
-    return matchesSearch && matchesFilter
+    const matchesSquad = squadFilter === 'all' || (player.squad || player.age_group) === squadFilter
+    return matchesSearch && matchesFilter && matchesSquad
   })
 
   const positions = [
@@ -548,7 +554,7 @@ export default function PlayersPage() {
                 <Button
                   icon={UserPlus}
                   onClick={() => {
-                    setPlayerForm({ name: '', email: '', phone: '', position: '', category: 'forwards', jersey_number: '', date_of_birth: '', height_cm: '', weight_kg: '', status: 'active', benchPressPB: '', squatPB: '', deadliftPB: '', pullUpPB: '' })
+                    setPlayerForm({ name: '', email: '', phone: '', position: '', category: 'forwards', gender: '', jersey_number: '', date_of_birth: '', height_cm: '', weight_kg: '', status: 'active', benchPressPB: '', squatPB: '', deadliftPB: '', pullUpPB: '' })
                     setShowAddModal(true)
                   }}
                 >
@@ -602,6 +608,20 @@ export default function PlayersPage() {
                 <option value="suspended">Suspended</option>
               </select>
             </div>
+            {(() => {
+              // Only offer squads that actually exist in the roster.
+              const squads = Array.from(new Set(players.map((p) => p.squad || p.age_group).filter(Boolean))) as string[]
+              if (squads.length === 0) return null
+              return (
+                <div className="relative">
+                  <Filter className="absolute left-3 top-1/2 transform -translate-y-1/2 text-tm-text-3 w-[18px] h-[18px] pointer-events-none z-10" />
+                  <select value={squadFilter} onChange={(e) => setSquadFilter(e.target.value)} className="tm-select pl-10 pr-8 appearance-none md:w-48">
+                    <option value="all">All Squads</option>
+                    {squads.map((s) => (<option key={s} value={s}>{s}</option>))}
+                  </select>
+                </div>
+              )
+            })()}
           </div>
         </Card>
 
@@ -637,9 +657,9 @@ export default function PlayersPage() {
                     <span className="px-2 py-1 rounded-full bg-tm-surface-hover text-tm-text-1 capitalize">
                       {formatPlayerPosition(player.position)}
                     </span>
-                    {player.age_group && (
+                    {(player.squad || player.age_group) && (
                       <span className="px-2 py-1 rounded-full font-semibold bg-tm-secondary/10 text-tm-secondary">
-                        {player.age_group}
+                        {player.squad || player.age_group}
                       </span>
                     )}
                     <span className={`px-2 py-1 rounded-full font-medium ${
@@ -676,7 +696,7 @@ export default function PlayersPage() {
                     </button>
                     {(user?.role === 'coach' || user?.role === 'asst_coach' || user?.role === 'admin' || user?.role === 'data_admin') && (
                       <>
-                        <button onClick={() => { setSelectedPlayer(player); const pos = positions.find(p => p.value === player.position); setPlayerForm({ name: player.name, email: player.email, phone: player.phone || '', position: player.position || '', category: (pos?.category === 'forwards' || pos?.category === 'backs') ? pos.category : ('forwards' as 'forwards' | 'backs'), jersey_number: '', date_of_birth: '', height_cm: '', weight_kg: '', status: player.status, benchPressPB: '', squatPB: '', deadliftPB: '', pullUpPB: '' }); setShowEditModal(true) }} className="p-2 text-info hover:bg-info/10 rounded-lg transition-colors" title="Edit Player">
+                        <button onClick={() => { setSelectedPlayer(player); const pos = positions.find(p => p.value === player.position); setPlayerForm({ name: player.name, email: player.email, phone: player.phone || '', position: player.position || '', category: (pos?.category === 'forwards' || pos?.category === 'backs') ? pos.category : ('forwards' as 'forwards' | 'backs'), gender: (player.gender as '' | 'male' | 'female') || '', jersey_number: '', date_of_birth: '', height_cm: '', weight_kg: '', status: player.status, benchPressPB: '', squatPB: '', deadliftPB: '', pullUpPB: '' }); setShowEditModal(true) }} className="p-2 text-info hover:bg-info/10 rounded-lg transition-colors" title="Edit Player">
                           <Edit className="w-4 h-4" />
                         </button>
                         <button onClick={async () => {
@@ -770,8 +790,8 @@ export default function PlayersPage() {
                       <td className="px-6 py-4 text-sm font-mono text-tm-secondary whitespace-nowrap">{player.player_number_display || '—'}</td>
                       <td className="px-6 py-4 text-sm text-tm-text-3">
                         <span className="capitalize">{formatPlayerPosition(player.position)}</span>
-                        {player.age_group && (
-                          <span className="ml-2 inline-block px-2 py-0.5 rounded-full text-[11px] font-semibold bg-tm-secondary/10 text-tm-secondary align-middle">{player.age_group}</span>
+                        {(player.squad || player.age_group) && (
+                          <span className="ml-2 inline-block px-2 py-0.5 rounded-full text-[11px] font-semibold bg-tm-secondary/10 text-tm-secondary align-middle">{player.squad || player.age_group}</span>
                         )}
                       </td>
                       <td className="px-6 py-4">
@@ -790,7 +810,7 @@ export default function PlayersPage() {
                           </button>
                           {(user?.role === 'coach' || user?.role === 'asst_coach' || user?.role === 'admin' || user?.role === 'data_admin') && (
                             <>
-                              <button onClick={() => { setSelectedPlayer(player); const pos = positions.find(p => p.value === player.position); setPlayerForm({ name: player.name, email: player.email, phone: player.phone || '', position: player.position || '', category: (pos?.category === 'forwards' || pos?.category === 'backs') ? pos.category : ('forwards' as 'forwards' | 'backs'), jersey_number: '', date_of_birth: '', height_cm: '', weight_kg: '', status: player.status, benchPressPB: '', squatPB: '', deadliftPB: '', pullUpPB: '' }); setShowEditModal(true) }} className="p-2 text-info hover:bg-info/10 rounded-lg transition-colors" title="Edit Player">
+                              <button onClick={() => { setSelectedPlayer(player); const pos = positions.find(p => p.value === player.position); setPlayerForm({ name: player.name, email: player.email, phone: player.phone || '', position: player.position || '', category: (pos?.category === 'forwards' || pos?.category === 'backs') ? pos.category : ('forwards' as 'forwards' | 'backs'), gender: (player.gender as '' | 'male' | 'female') || '', jersey_number: '', date_of_birth: '', height_cm: '', weight_kg: '', status: player.status, benchPressPB: '', squatPB: '', deadliftPB: '', pullUpPB: '' }); setShowEditModal(true) }} className="p-2 text-info hover:bg-info/10 rounded-lg transition-colors" title="Edit Player">
                                 <Edit className="w-4 h-4" />
                               </button>
                               <button onClick={async () => {
@@ -877,6 +897,15 @@ export default function PlayersPage() {
                   </select>
                 </div>
                 <div>
+                  <label className="block text-sm font-semibold text-tm-text-1 mb-2">Gender</label>
+                  <select value={playerForm.gender} onChange={(e) => setPlayerForm({ ...playerForm, gender: e.target.value as '' | 'male' | 'female' })} className="tm-input">
+                    <option value="">Not set</option>
+                    <option value="male">Male</option>
+                    <option value="female">Female</option>
+                  </select>
+                  <p className="mt-1 text-xs text-tm-text-3">Used to place the player in the men&apos;s or women&apos;s squad.</p>
+                </div>
+                <div>
                   <label className="block text-sm font-semibold text-tm-text-1 mb-2">Position *</label>
                   <select value={playerForm.position} onChange={(e) => setPlayerForm({ ...playerForm, position: e.target.value })} className="tm-input" required>
                     <option value="">Select Position</option>
@@ -941,6 +970,15 @@ export default function PlayersPage() {
                     <option value="inactive">Inactive</option>
                   </select>
                 </div>
+                <div>
+                  <label className="block text-sm font-semibold text-tm-text-1 mb-2">Gender</label>
+                  <select value={playerForm.gender} onChange={(e) => setPlayerForm({ ...playerForm, gender: e.target.value as '' | 'male' | 'female' })} className="tm-input">
+                    <option value="">Not set</option>
+                    <option value="male">Male</option>
+                    <option value="female">Female</option>
+                  </select>
+                  <p className="mt-1 text-xs text-tm-text-3">Sets the men&apos;s or women&apos;s squad.</p>
+                </div>
               </div>
             </div>
             <div className="p-4 sm:p-6 border-t border-tm-border flex justify-end space-x-3">
@@ -988,8 +1026,8 @@ export default function PlayersPage() {
                   {selectedPlayer.player_number_display && (
                     <p className="text-sm font-mono text-tm-secondary">Player No. {selectedPlayer.player_number_display}</p>
                   )}
-                  {selectedPlayer.age_group && (
-                    <p className="text-sm text-tm-text-3">Age group: <span className="font-semibold text-tm-secondary">{selectedPlayer.age_group}</span></p>
+                  {(selectedPlayer.squad || selectedPlayer.age_group) && (
+                    <p className="text-sm text-tm-text-3">Squad: <span className="font-semibold text-tm-secondary">{selectedPlayer.squad || selectedPlayer.age_group}</span></p>
                   )}
                   <p className="text-sm text-tm-text-3">{selectedPlayer.email}</p>
                   {selectedPlayer.phone && <p className="text-sm text-tm-text-3">{selectedPlayer.phone}</p>}

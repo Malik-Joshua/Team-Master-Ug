@@ -49,6 +49,7 @@ export async function POST(request: NextRequest) {
 
     const body = await request.json()
     const { name, phone, category, jersey_number, height_cm, weight_kg, status } = body
+    const gender = body.gender === 'male' || body.gender === 'female' ? body.gender : null
     const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : body.email
 
     // Validate required fields
@@ -170,6 +171,7 @@ export async function POST(request: NextRequest) {
         date_of_birth: date_of_birth || null,
         height_cm: height_cm ? parseInt(height_cm) : null,
         weight_kg: weight_kg ? parseFloat(weight_kg) : null,
+        ...(gender ? { gender } : {}),
       })
       .select()
       .single()

@@ -84,6 +84,7 @@ export async function PATCH(
     if (body.date_of_birth !== undefined) playerData.date_of_birth = body.date_of_birth || null
     if (body.height_cm !== undefined) playerData.height_cm = body.height_cm || null
     if (body.weight_kg !== undefined) playerData.weight_kg = body.weight_kg || null
+    if (body.gender !== undefined) playerData.gender = (body.gender === 'male' || body.gender === 'female') ? body.gender : null
 
     if (Object.keys(playerData).length > 0) {
       const { error: playerError } = await supabaseAdmin

@@ -181,6 +181,7 @@ export default function ProfilePage() {
     emergency_contact: '',
     emergency_phone: '',
     birth_date: '',
+    gender: '' as '' | 'male' | 'female',
   })
 
   useEffect(() => {
@@ -203,6 +204,7 @@ export default function ProfilePage() {
             emergency_contact: profile.emergency_contact || '',
             emergency_phone: profile.emergency_phone || '',
             birth_date: profile.birth_date ? new Date(profile.birth_date).toISOString().split('T')[0] : '',
+            gender: (profile.gender === 'male' || profile.gender === 'female') ? profile.gender : '',
           })
 
           // Players have a position (in the players table) used to pick their role card
@@ -260,6 +262,7 @@ export default function ProfilePage() {
           emergency_contact: formData.emergency_contact || null,
           emergency_phone: formData.emergency_phone || null,
         birth_date: formData.birth_date || null,
+          gender: formData.gender || null,
         }),
       })
 
@@ -309,6 +312,7 @@ export default function ProfilePage() {
           emergency_contact: profile.emergency_contact || '',
           emergency_phone: profile.emergency_phone || '',
           birth_date: profile.birth_date ? new Date(profile.birth_date).toISOString().split('T')[0] : '',
+          gender: (profile.gender === 'male' || profile.gender === 'female') ? profile.gender : '',
         })
 
         if (profile.role === 'player') {
@@ -835,6 +839,24 @@ export default function ProfilePage() {
                     </p>
                   </div>
 
+                  <div>
+                    <label className="block text-sm font-medium text-tm-text-3 mb-1">
+                      Gender
+                    </label>
+                    <select
+                      value={formData.gender}
+                      onChange={(e) => setFormData({ ...formData, gender: e.target.value as '' | 'male' | 'female' })}
+                      className="w-full px-4 py-3 border-2 border-tm-border rounded-lg focus:ring-2 focus:ring-primary focus:border-primary transition-all"
+                    >
+                      <option value="">Not set</option>
+                      <option value="male">Male</option>
+                      <option value="female">Female</option>
+                    </select>
+                    <p className="text-xs text-tm-text-3 mt-1">
+                      Used with your date of birth to place you in the correct squad (e.g. Senior Men / Senior Women).
+                    </p>
+                  </div>
+
                   <div className="flex gap-3 pt-4">
                     <button
                       onClick={handleSave}
@@ -852,6 +874,7 @@ export default function ProfilePage() {
                           emergency_contact: user.emergency_contact || '',
                           emergency_phone: user.emergency_phone || '',
                           birth_date: user.birth_date ? new Date(user.birth_date).toISOString().split('T')[0] : '',
+                          gender: (user.gender === 'male' || user.gender === 'female') ? user.gender : '',
                         })
                       }}
                       className="px-6 py-3 bg-tm-surface-hover text-tm-text-1 rounded-[6px] font-semibold hover:bg-tm-surface-hover transition-all duration-300"

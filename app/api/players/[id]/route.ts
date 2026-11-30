@@ -60,6 +60,8 @@ export async function PATCH(
     if (body.email) profileData.email = body.email
     if (body.phone !== undefined) profileData.phone = body.phone
     if (body.status !== undefined) profileData.status = body.status
+    // Gender lives on user_profiles (migration 066), so it is a profile update.
+    if (body.gender !== undefined) profileData.gender = (body.gender === 'male' || body.gender === 'female') ? body.gender : null
 
     if (Object.keys(profileData).length > 0) {
       const { error: profileError } = await supabaseAdmin
@@ -84,7 +86,6 @@ export async function PATCH(
     if (body.date_of_birth !== undefined) playerData.date_of_birth = body.date_of_birth || null
     if (body.height_cm !== undefined) playerData.height_cm = body.height_cm || null
     if (body.weight_kg !== undefined) playerData.weight_kg = body.weight_kg || null
-    if (body.gender !== undefined) playerData.gender = (body.gender === 'male' || body.gender === 'female') ? body.gender : null
 
     if (Object.keys(playerData).length > 0) {
       const { error: playerError } = await supabaseAdmin

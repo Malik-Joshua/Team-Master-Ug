@@ -8,6 +8,7 @@ export async function POST(request: NextRequest) {
   try {
     const body = await request.json()
     const { name, email, phone, role, position, user_id, birth_date } = body
+    const gender = body.gender === 'male' || body.gender === 'female' ? body.gender : null
 
     // Validate required fields
     if (!name || !email || !user_id || !role) {
@@ -71,19 +72,26 @@ export async function POST(request: NextRequest) {
       .maybeSingle()
 
     if (existingPending) {
-      // Update existing pending signup
-      const { error: updateError } = await supabaseAdmin
+      // Update existing pending signup. `gender` is retried away if migration
+      // 066 (pending_signups.gender) hasn't run yet, so signup never breaks.
+      const updateRow: Record<string, any> = {
+        name,
+        email,
+        phone: phone || null,
+        role: mappedRole as Role,
+        position: mappedRole === 'player' ? position : null,
+        birth_date: birth_date || null,
+        gender,
+        expires_at: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(), // 7 days from now
+      }
+      let { error: updateError } = await supabaseAdmin
         .from('pending_signups')
-        .update({
-          name,
-          email,
-          phone: phone || null,
-          role: mappedRole as Role,
-          position: mappedRole === 'player' ? position : null,
-          birth_date: birth_date || null,
-          expires_at: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(), // 7 days from now
-        })
+        .update(updateRow)
         .eq('id', existingPending.id)
+      if (updateError && (updateError.code === '42703' || /gender/.test(updateError.message || ''))) {
+        const { gender: _g, ...noGender } = updateRow
+        ;({ error: updateError } = await supabaseAdmin.from('pending_signups').update(noGender).eq('id', existingPending.id))
+      }
 
       if (updateError) {
         console.error('Error updating pending signup:', updateError)
@@ -95,17 +103,23 @@ export async function POST(request: NextRequest) {
     } else {
       // Create new pending signup
       // NOTE: This table has NO foreign key constraint to auth.users to avoid errors
-      const { error: pendingError } = await supabaseAdmin
+      const insertRow: Record<string, any> = {
+        user_id,
+        name,
+        email,
+        phone: phone || null,
+        role: mappedRole as Role,
+        position: mappedRole === 'player' ? position : null,
+        birth_date: birth_date || null,
+        gender,
+      }
+      let { error: pendingError } = await supabaseAdmin
         .from('pending_signups')
-        .insert({
-          user_id,
-          name,
-          email,
-          phone: phone || null,
-          role: mappedRole as Role,
-          position: mappedRole === 'player' ? position : null,
-          birth_date: birth_date || null,
-        })
+        .insert(insertRow)
+      if (pendingError && (pendingError.code === '42703' || /gender/.test(pendingError.message || ''))) {
+        const { gender: _g, ...noGender } = insertRow
+        ;({ error: pendingError } = await supabaseAdmin.from('pending_signups').insert(noGender))
+      }
 
       if (pendingError) {
         console.error('Error creating pending signup:', pendingError)

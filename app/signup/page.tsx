@@ -66,6 +66,7 @@ export default function SignupPage() {
   const [lastName, setLastName] = useState('')
   const [email, setEmail] = useState('')
   const [phone, setPhone] = useState('')
+  const [gender, setGender] = useState<'' | 'male' | 'female'>('')
   const [role, setRole] = useState('admin')
   const [password, setPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
@@ -83,6 +84,10 @@ export default function SignupPage() {
     if (step === 0) {
       if (!firstName.trim() || !lastName.trim() || !email.trim() || !phone.trim()) {
         setError('Please fill in all fields.')
+        return
+      }
+      if (!gender) {
+        setError('Please select your gender.')
         return
       }
     }
@@ -141,6 +146,7 @@ export default function SignupPage() {
           name: `${firstName} ${lastName}`,
           email,
           phone: phone || null,
+          gender: gender || null,
           role,
           position: null,
           birth_date: null,
@@ -248,6 +254,21 @@ export default function SignupPage() {
                 placeholder="+256 7XX XXX XXX"
                 className="w-full bg-[#2a2a2a] border border-[#3a3a3a] rounded-lg px-3 py-2.5 text-white text-sm placeholder:text-gray-500 focus:outline-none focus:border-[#1D9E75]"
               />
+            </div>
+
+            <div>
+              <label className="block text-[13px] font-medium text-gray-300 mb-1.5">
+                Gender
+              </label>
+              <select
+                value={gender}
+                onChange={(e) => setGender(e.target.value as '' | 'male' | 'female')}
+                className="w-full bg-[#2a2a2a] border border-[#3a3a3a] rounded-lg px-3 py-2.5 text-white text-sm focus:outline-none focus:border-[#1D9E75]"
+              >
+                <option value="">Select gender…</option>
+                <option value="male">Male</option>
+                <option value="female">Female</option>
+              </select>
             </div>
 
             {/* WhatsApp notice */}

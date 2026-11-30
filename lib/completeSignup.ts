@@ -65,7 +65,7 @@ export async function completePendingSignup(userId: string): Promise<CompleteSig
     }
   }
 
-  const { name, email, phone, role, position, linked_player_email, birth_date } = pendingSignup
+  const { name, email, phone, role, position, linked_player_email, birth_date, gender } = pendingSignup
 
   if (!Object.keys(ROLE_LIMITS).includes(role)) {
     return { ok: false, status: 400, body: { error: `Invalid role: ${role}` } }
@@ -143,21 +143,28 @@ export async function completePendingSignup(userId: string): Promise<CompleteSig
   const prefix = rolePrefixes[role] || 'USR'
   const uniqueId = `${prefix}${Date.now()}${Math.random().toString(36).substring(2, 6).toUpperCase()}`
 
-  const { data: profileData, error: profileError } = await supabaseAdmin
+  const profileRow: Record<string, any> = {
+    user_id: userId,
+    unique_id: uniqueId,
+    name,
+    email,
+    phone: phone || null,
+    role: role as Role,
+    status: 'active',
+    linked_player_id: linkedPlayerId || null,
+    birth_date: birth_date || null,
+    ...(gender === 'male' || gender === 'female' ? { gender } : {}),
+  }
+  let { data: profileData, error: profileError } = await supabaseAdmin
     .from('user_profiles')
-    .insert({
-      user_id: userId,
-      unique_id: uniqueId,
-      name,
-      email,
-      phone: phone || null,
-      role: role as Role,
-      status: 'active',
-      linked_player_id: linkedPlayerId || null,
-      birth_date: birth_date || null,
-    })
+    .insert(profileRow)
     .select()
     .single()
+  // Retry without gender if migration 066 hasn't added the column yet.
+  if (profileError && (profileError.code === '42703' || /gender/.test(profileError.message || ''))) {
+    const { gender: _g, ...noGender } = profileRow
+    ;({ data: profileData, error: profileError } = await supabaseAdmin.from('user_profiles').insert(noGender).select().single())
+  }
 
   if (profileError) {
     console.error('Error creating profile:', profileError)

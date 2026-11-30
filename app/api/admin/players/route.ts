@@ -217,7 +217,9 @@ export async function GET(request: NextRequest) {
       const details = playerDetailsMap[player.user_id] || {}
       const playerStats = statsByPlayer.get(player.user_id)
       const ageGroup = ageGroupFor(details.date_of_birth || player.birth_date, seasonYear, cutoffMonth, cutoffDay)
-      const gender = details.gender || null
+      // Person-level gender (user_profiles, migration 066) wins; fall back to
+      // any legacy players.gender (migration 065).
+      const gender = player.gender || details.gender || null
       return {
         id: player.user_id || player.id,
         user_id: player.user_id,

@@ -144,6 +144,7 @@ export async function POST(request: NextRequest) {
         phone: phone || null,
         role: 'player',
         status: status || 'active',
+        ...(gender ? { gender } : {}),
         // The club is already set up by whoever invited them — never send an
         // invited player to the Club Setup wizard.
         onboarding_completed: true,
@@ -171,7 +172,6 @@ export async function POST(request: NextRequest) {
         date_of_birth: date_of_birth || null,
         height_cm: height_cm ? parseInt(height_cm) : null,
         weight_kg: weight_kg ? parseFloat(weight_kg) : null,
-        ...(gender ? { gender } : {}),
       })
       .select()
       .single()

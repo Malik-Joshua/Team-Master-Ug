@@ -9,6 +9,7 @@ import { SQUAD_DEFS } from '@/lib/squads'
 
 interface Assignment { id: string; coach_user_id: string; coach_name: string; age_group: string; gender: string }
 interface Coach { user_id: string; name: string; role: string }
+interface MoveReq { id: string; player_name: string; from_squad: string | null; to_squad: string | null; status: string; note: string | null; requested_by_name: string; created_at: string }
 
 const roleLabel = (r: string) => (r === 'asst_coach' ? 'Asst. Coach' : 'Coach')
 
@@ -18,6 +19,8 @@ export default function SquadsPage() {
   const [assignments, setAssignments] = useState<Assignment[]>([])
   const [coaches, setCoaches] = useState<Coach[]>([])
   const [mySquads, setMySquads] = useState<{ id: string; name: string | null }[]>([])
+  const [incoming, setIncoming] = useState<MoveReq[]>([])
+  const [outgoing, setOutgoing] = useState<MoveReq[]>([])
   // Per-squad "which coach to add" selection, keyed by "ageGroup:gender".
   const [pick, setPick] = useState<Record<string, string>>({})
   const [busy, setBusy] = useState<string | null>(null)
@@ -46,8 +49,30 @@ export default function SquadsPage() {
         if (res.ok) setMySquads(data.squads || [])
       } catch { /* ignore */ }
     }
+
+    // Move requests are relevant to both managers and coaches.
+    try {
+      const mr = await fetch('/api/squad-moves')
+      const md = await mr.json()
+      if (mr.ok) { setIncoming(md.incoming || []); setOutgoing(md.outgoing || []) }
+    } catch { /* ignore */ }
+
     setLoading(false)
   }, [])
+
+  const decide = async (id: string, action: 'accept' | 'reject' | 'cancel') => {
+    setBusy(id); setError(null)
+    try {
+      const res = await fetch(`/api/squad-moves/${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action }),
+      })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || 'Failed to update request')
+      await load()
+    } catch (e: any) { setError(e.message) } finally { setBusy(null) }
+  }
 
   useEffect(() => { load() }, [load])
 
@@ -108,6 +133,77 @@ export default function SquadsPage() {
 
         {error && (
           <div className="bg-[#E05757]/10 border border-[#E05757]/30 text-[#E05757] rounded-[6px] px-4 py-3 text-sm">{error}</div>
+        )}
+
+        {/* Pending move requests — the receiving coach (or admin) decides. */}
+        {incoming.length > 0 && (
+          <div className="bg-tm-surface rounded-card border border-tm-border shadow-soft p-5">
+            <h2 className="text-sm font-bold uppercase tracking-wider text-tm-text-3 mb-3">
+              {isManager ? 'Pending move requests' : 'Requests into your squads'} ({incoming.length})
+            </h2>
+            <div className="space-y-2">
+              {incoming.map((r) => (
+                <div key={r.id} className="flex flex-col sm:flex-row sm:items-center gap-3 p-3 rounded-lg bg-tm-surface-hover">
+                  <div className="flex-1 min-w-0">
+                    <p className="text-sm text-tm-text-1">
+                      <span className="font-semibold">{r.player_name}</span>
+                      <span className="text-tm-text-3"> — {r.from_squad || '—'} </span>
+                      <span className="text-tm-secondary font-semibold">→ {r.to_squad}</span>
+                    </p>
+                    <p className="text-xs text-tm-text-3">Requested by {r.requested_by_name}{r.note ? ` · “${r.note}”` : ''}</p>
+                  </div>
+                  <div className="flex items-center gap-2 flex-shrink-0">
+                    <button
+                      onClick={() => decide(r.id, 'accept')}
+                      disabled={busy === r.id}
+                      className="px-3 py-1.5 bg-success text-white rounded-[6px] text-sm font-semibold hover:opacity-90 transition-colors disabled:opacity-50"
+                    >Accept</button>
+                    <button
+                      onClick={() => decide(r.id, 'reject')}
+                      disabled={busy === r.id}
+                      className="px-3 py-1.5 border border-tm-border text-tm-text-1 rounded-[6px] text-sm font-semibold hover:bg-[#E05757]/10 hover:text-[#E05757] transition-colors disabled:opacity-50"
+                    >Reject</button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {outgoing.length > 0 && (
+          <div className="bg-tm-surface rounded-card border border-tm-border shadow-soft p-5">
+            <h2 className="text-sm font-bold uppercase tracking-wider text-tm-text-3 mb-3">
+              {isManager ? 'Recent decisions' : 'Your requests'}
+            </h2>
+            <div className="space-y-2">
+              {outgoing.map((r) => {
+                const tone = r.status === 'accepted' ? 'bg-success/10 text-success'
+                  : r.status === 'rejected' ? 'bg-[#E05757]/10 text-[#E05757]'
+                  : r.status === 'pending' ? 'bg-warning/10 text-warning'
+                  : 'bg-tm-surface-hover text-tm-text-3'
+                return (
+                  <div key={r.id} className="flex items-center gap-3 p-3 rounded-lg bg-tm-surface-hover">
+                    <div className="flex-1 min-w-0">
+                      <p className="text-sm text-tm-text-1">
+                        <span className="font-semibold">{r.player_name}</span>
+                        <span className="text-tm-text-3"> — {r.from_squad || '—'} </span>
+                        <span className="text-tm-secondary font-semibold">→ {r.to_squad}</span>
+                      </p>
+                      {!isManager && <p className="text-xs text-tm-text-3">Requested by {r.requested_by_name}</p>}
+                    </div>
+                    <span className={`px-2 py-0.5 rounded-full text-xs font-semibold capitalize flex-shrink-0 ${tone}`}>{r.status}</span>
+                    {r.status === 'pending' && (
+                      <button
+                        onClick={() => decide(r.id, 'cancel')}
+                        disabled={busy === r.id}
+                        className="text-xs text-tm-text-3 underline decoration-dotted hover:text-tm-text-1 flex-shrink-0 disabled:opacity-50"
+                      >Cancel</button>
+                    )}
+                  </div>
+                )
+              })}
+            </div>
+          </div>
         )}
 
         {/* Coach view — read-only list of their squads */}

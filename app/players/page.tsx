@@ -7,8 +7,10 @@ import { PageHeader, Button, Card, StatGrid } from '@/components/ui'
 import { Users, Search, Filter, UserPlus, Eye, Edit, AlertCircle, CheckCircle, X, Save, Dumbbell, Award, RefreshCw } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import PlayerCard from '@/components/PlayerCard'
+import { SQUAD_DEFS } from '@/lib/squads'
 
 const PLAYER_ROSTER_ROLES = ['admin', 'data_admin', 'coach', 'asst_coach'] as const
+const CAN_MOVE_ROLES = ['admin', 'data_admin', 'coach', 'asst_coach']
 
 interface Player {
   id: string
@@ -24,6 +26,8 @@ interface Player {
   age_group?: string | null
   gender?: 'male' | 'female' | null
   squad?: string | null
+  squad_age_group?: string | null
+  squad_gender?: string | null
   games_played?: number
   tries?: number
   tackles?: number
@@ -60,6 +64,32 @@ export default function PlayersPage() {
   const [searchTerm, setSearchTerm] = useState('')
   const [filterStatus, setFilterStatus] = useState<string>('all')
   const [squadFilter, setSquadFilter] = useState<string>('all')
+  // Squad-move request (from the player detail modal).
+  const [moveTarget, setMoveTarget] = useState<string>('') // "ageGroup:gender"
+  const [moveNote, setMoveNote] = useState<string>('')
+  const [moveBusy, setMoveBusy] = useState(false)
+  const [moveMsg, setMoveMsg] = useState<{ ok: boolean; text: string } | null>(null)
+
+  const requestMove = async (playerUserId: string) => {
+    if (!moveTarget) return
+    const [to_age_group, to_gender] = moveTarget.split(':')
+    setMoveBusy(true); setMoveMsg(null)
+    try {
+      const res = await fetch('/api/squad-moves', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ player_user_id: playerUserId, to_age_group, to_gender, note: moveNote || undefined }),
+      })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || 'Failed to request move')
+      setMoveMsg({ ok: true, text: 'Move requested — the receiving squad’s coach will accept or reject it.' })
+      setMoveTarget(''); setMoveNote('')
+    } catch (e: any) {
+      setMoveMsg({ ok: false, text: e.message })
+    } finally {
+      setMoveBusy(false)
+    }
+  }
   const [showAddModal, setShowAddModal] = useState(false)
   const [showEditModal, setShowEditModal] = useState(false)
   const [showViewModal, setShowViewModal] = useState(false)
@@ -691,7 +721,7 @@ export default function PlayersPage() {
                     </div>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
-                    <button onClick={() => { setSelectedPlayer(player); setShowViewModal(true) }} className="p-2 text-tm-secondary hover:bg-tm-surface-hover rounded-lg transition-colors" title="View Details">
+                    <button onClick={() => { setSelectedPlayer(player); setMoveMsg(null); setMoveTarget(''); setMoveNote(''); setShowViewModal(true) }} className="p-2 text-tm-secondary hover:bg-tm-surface-hover rounded-lg transition-colors" title="View Details">
                       <Eye className="w-4 h-4" />
                     </button>
                     {(user?.role === 'coach' || user?.role === 'asst_coach' || user?.role === 'admin' || user?.role === 'data_admin') && (
@@ -805,7 +835,7 @@ export default function PlayersPage() {
                       <td className="px-6 py-4 text-sm"><AttendanceStat player={player} /></td>
                       <td className="px-6 py-4">
                         <div className="flex items-center space-x-2">
-                          <button onClick={() => { setSelectedPlayer(player); setShowViewModal(true) }} className="p-2 text-tm-secondary hover:bg-tm-surface-hover rounded-lg transition-colors" title="View Details">
+                          <button onClick={() => { setSelectedPlayer(player); setMoveMsg(null); setMoveTarget(''); setMoveNote(''); setShowViewModal(true) }} className="p-2 text-tm-secondary hover:bg-tm-surface-hover rounded-lg transition-colors" title="View Details">
                             <Eye className="w-4 h-4" />
                           </button>
                           {(user?.role === 'coach' || user?.role === 'asst_coach' || user?.role === 'admin' || user?.role === 'data_admin') && (
@@ -1033,6 +1063,43 @@ export default function PlayersPage() {
                   {selectedPlayer.phone && <p className="text-sm text-tm-text-3">{selectedPlayer.phone}</p>}
                 </div>
               </div>
+
+              {/* Squad move — promote/drop this player to another squad. The
+                  receiving squad's coach (or an admin) must accept it. */}
+              {CAN_MOVE_ROLES.includes(user?.role) && (
+                <div className="rounded-xl p-4 border" style={{ background: 'var(--p7, #112035)', borderColor: 'var(--b1, rgba(255,255,255,0.07))' }}>
+                  <p className="text-sm font-semibold text-tm-text-1 mb-2">Move to another squad</p>
+                  {moveMsg && (
+                    <div className={`mb-2 text-xs rounded-[6px] px-3 py-2 ${moveMsg.ok ? 'bg-success/10 text-success' : 'bg-[#E05757]/10 text-[#E05757]'}`}>{moveMsg.text}</div>
+                  )}
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <select
+                      value={moveTarget}
+                      onChange={(e) => setMoveTarget(e.target.value)}
+                      className="tm-input flex-1 text-sm"
+                    >
+                      <option value="">Choose target squad…</option>
+                      {SQUAD_DEFS.filter((sq) => `${sq.ageGroup}:${sq.gender}` !== `${selectedPlayer.squad_age_group}:${selectedPlayer.squad_gender}`).map((sq) => (
+                        <option key={sq.name} value={`${sq.ageGroup}:${sq.gender}`}>{sq.name}</option>
+                      ))}
+                    </select>
+                    <button
+                      onClick={() => requestMove(selectedPlayer.user_id || selectedPlayer.id)}
+                      disabled={!moveTarget || moveBusy}
+                      className="px-4 py-2 bg-tm-secondary text-tm-on-secondary rounded-[6px] text-sm font-semibold hover:opacity-90 transition-colors disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap"
+                    >
+                      {moveBusy ? 'Requesting…' : 'Request move'}
+                    </button>
+                  </div>
+                  <input
+                    type="text"
+                    value={moveNote}
+                    onChange={(e) => setMoveNote(e.target.value)}
+                    placeholder="Optional note for the receiving coach"
+                    className="tm-input w-full text-sm mt-2"
+                  />
+                </div>
+              )}
 
               {/* Position feature block — renders the same "player card"
                   design used everywhere else in the app (pitch view, squad

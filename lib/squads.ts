@@ -37,3 +37,25 @@ export function squadKey(ageGroup: string | null | undefined, gender: string | n
   if (!ageGroup || !gender) return null
   return `${ageGroup}:${gender}`
 }
+
+/**
+ * A player's EFFECTIVE squad, resolving an explicit assignment over the derived
+ * one: age group = explicit squad_age_group OR derived; gender = explicit
+ * squad_gender OR the player's own gender. Returns the pieces plus the display
+ * name and key.
+ */
+export function effectiveSquad(opts: {
+  squadAgeGroup?: string | null
+  squadGender?: string | null
+  derivedAgeGroup?: string | null
+  gender?: string | null
+}): { ageGroup: string | null; gender: string | null; name: string | null; key: string | null } {
+  const ageGroup = (opts.squadAgeGroup || opts.derivedAgeGroup || null) as AgeGroup | null
+  const gender = (opts.squadGender || opts.gender || null) as Gender | null
+  return {
+    ageGroup,
+    gender,
+    name: squadName(ageGroup, gender),
+    key: squadKey(ageGroup, gender),
+  }
+}

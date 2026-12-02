@@ -3,7 +3,7 @@ import { createClient } from '@/lib/supabase/server'
 import { createClient as createServiceClient } from '@supabase/supabase-js'
 import { formatPlayerNumber } from '@/lib/playerNumber'
 import { ageGroupFor, getCurrentSeasonYear } from '@/lib/ageGroups'
-import { squadName } from '@/lib/squads'
+import { effectiveSquad } from '@/lib/squads'
 import { getCoachSquadKeys } from '@/lib/squadCoaches'
 
 export const dynamic = 'force-dynamic'
@@ -221,6 +221,14 @@ export async function GET(request: NextRequest) {
       // Person-level gender (user_profiles, migration 066) wins; fall back to
       // any legacy players.gender (migration 065).
       const gender = player.gender || details.gender || null
+      // Effective squad resolves an explicit assignment (migration 068) over
+      // the derived age-group + gender.
+      const eff = effectiveSquad({
+        squadAgeGroup: details.squad_age_group,
+        squadGender: details.squad_gender,
+        derivedAgeGroup: ageGroup,
+        gender,
+      })
       return {
         id: player.user_id || player.id,
         user_id: player.user_id,
@@ -239,8 +247,12 @@ export async function GET(request: NextRequest) {
         // Auto-calculated age group from DOB + club cut-off (null if no DOB).
         age_group: ageGroup,
         gender,
-        // Squad = age group + gender, e.g. "Senior Women" (null if either missing).
-        squad: squadName(ageGroup, gender),
+        // Effective squad (explicit assignment, else derived), e.g. "Senior Men".
+        squad: eff.name,
+        squad_age_group: eff.ageGroup,
+        squad_gender: eff.gender,
+        // True when the player sits in an explicitly-assigned squad.
+        squad_explicit: !!details.squad_age_group,
         height_cm: details.height_cm || null,
         weight_kg: details.weight_kg || null,
         status: player.status || 'active',
@@ -260,7 +272,7 @@ export async function GET(request: NextRequest) {
       const keys = await getCoachSquadKeys(supabaseAdmin, authUser.id)
       if (keys) {
         visiblePlayers = formattedPlayers.filter((p: any) => {
-          const k = p.age_group && p.gender ? `${p.age_group}:${p.gender}` : null
+          const k = p.squad_age_group && p.squad_gender ? `${p.squad_age_group}:${p.squad_gender}` : null
           return k !== null && keys.has(k)
         })
       }

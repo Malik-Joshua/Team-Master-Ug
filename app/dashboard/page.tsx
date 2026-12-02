@@ -10,7 +10,7 @@ import BirthdayAlert from '@/components/BirthdayAlert'
 import DisciplineAlerts from '@/components/DisciplineAlerts'
 import FixtureCard from '@/components/FixtureCard'
 import MatchDayModal from '@/components/MatchDayModal'
-import { Calendar, Activity, Trophy, Target, AlertCircle, Dumbbell, Edit, X, Save, HeartPulse, Pill, FileText, Clock, CheckCircle, MapPin } from 'lucide-react'
+import { Calendar, Activity, Trophy, Target, AlertCircle, Dumbbell, Edit, X, Save, HeartPulse, Pill, FileText, Clock, CheckCircle, MapPin, ShieldCheck } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import Link from 'next/link'
 import {
@@ -108,6 +108,8 @@ export default function DashboardPage() {
   const [recentGymSchedules, setRecentGymSchedules] = useState<any[]>([])
   const [topPerformers, setTopPerformers] = useState<any[]>([])
   const [seasonLabel, setSeasonLabel] = useState<string>('')
+  // Squads this coach is assigned to (shown at the top of the coach dashboard).
+  const [mySquads, setMySquads] = useState<{ id: string; name: string | null }[]>([])
 
   const loadDashboard = useCallback(async () => {
       // Real authentication
@@ -271,6 +273,11 @@ export default function DashboardPage() {
             
             // Load real stats based on role
             if (effectiveProfile.role === 'coach' || effectiveProfile.role === 'asst_coach') {
+              // The squads this coach is assigned to.
+              try {
+                const sqRes = await fetch('/api/my-squads')
+                if (sqRes.ok) { const sqData = await sqRes.json(); setMySquads(sqData.squads || []) }
+              } catch { /* non-fatal */ }
               try {
                 const { db } = await import('@/lib/db-helpers')
                 // Sessions this coach was marked present at, not sessions they
@@ -1367,6 +1374,27 @@ export default function DashboardPage() {
         <div className="space-y-4 sm:space-y-6">
           <BirthdayAlert />
           <DisciplineAlerts />
+
+          {/* Squads you coach — scopes this coach's players and rosters. */}
+          <div className="bg-tm-surface rounded-card border border-tm-border shadow-soft p-4 sm:p-5">
+            <div className="flex items-center justify-between gap-3 flex-wrap">
+              <div className="flex items-center gap-2.5 flex-wrap">
+                <ShieldCheck className="w-5 h-5 text-tm-secondary flex-shrink-0" />
+                <span className="text-sm font-semibold text-tm-text-1">Squads you coach:</span>
+                {mySquads.length === 0 ? (
+                  <span className="text-sm text-tm-text-3">None assigned yet — an admin assigns you a squad.</span>
+                ) : (
+                  <span className="flex flex-wrap gap-2">
+                    {mySquads.map((s) => (
+                      <span key={s.id} className="px-2.5 py-1 rounded-full bg-tm-secondary/10 text-tm-secondary font-semibold text-xs">{s.name}</span>
+                    ))}
+                  </span>
+                )}
+              </div>
+              <a href="/squads" className="text-xs font-medium text-tm-text-3 underline decoration-dotted hover:text-tm-text-1 flex-shrink-0">Manage squads</a>
+            </div>
+          </div>
+
           {/* Stats */}
           <div className="grid grid-cols-2 gap-4 sm:gap-6 md:grid-cols-3 lg:grid-cols-5">
             <StatCard

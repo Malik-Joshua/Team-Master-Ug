@@ -271,9 +271,15 @@ export async function GET(request: NextRequest) {
     if (profile.role === 'coach' || profile.role === 'asst_coach') {
       const keys = await getCoachSquadKeys(supabaseAdmin, authUser.id)
       if (keys) {
+        const coachSquads = [...keys].map((k) => { const [ag, g] = k.split(':'); return { ag, g } })
         visiblePlayers = formattedPlayers.filter((p: any) => {
-          const k = p.squad_age_group && p.squad_gender ? `${p.squad_age_group}:${p.squad_gender}` : null
-          return k !== null && keys.has(k)
+          const pAg = p.squad_age_group
+          const pG = p.squad_gender // effective gender; null when not set yet
+          if (!pAg) return false
+          // Match age group exactly; match gender when the player's is known,
+          // otherwise show them to any coach of that age group (so the current
+          // "Senior, no gender yet" players aren't hidden from their coach).
+          return coachSquads.some((cs) => cs.ag === pAg && (pG == null || pG === cs.g))
         })
       }
     }

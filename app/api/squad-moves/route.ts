@@ -124,7 +124,11 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ error: 'Only coaches and admins can move players.' }, { status: 403 })
       }
       const keys = (await getCoachSquadKeys(supabaseAdmin, authUser.id)) || new Set<string>()
-      if (!current.key || !keys.has(current.key)) {
+      const coachSquads = [...keys].map((k) => { const [ag, g] = k.split(':'); return { ag, g } })
+      // Same gender-forgiving match as the roster: a coach manages players in
+      // their age group, including ones whose gender isn't set yet.
+      const canManage = !!current.ageGroup && coachSquads.some((cs) => cs.ag === current.ageGroup && (current.gender == null || current.gender === cs.g))
+      if (!canManage) {
         return NextResponse.json({ error: "You can only move players who are in a squad you coach." }, { status: 403 })
       }
     }

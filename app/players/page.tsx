@@ -546,7 +546,7 @@ export default function PlayersPage() {
   const filteredPlayers = players.filter((player) => {
     const matchesSearch = player.name.toLowerCase().includes(searchTerm.toLowerCase()) || (player.position || '').toLowerCase().includes(searchTerm.toLowerCase()) || player.email.toLowerCase().includes(searchTerm.toLowerCase())
     const matchesFilter = filterStatus === 'all' || player.status === filterStatus
-    const matchesSquad = squadFilter === 'all' || (player.squad || player.age_group) === squadFilter
+    const matchesSquad = squadFilter === 'all' || (player.squad || player.squad_age_group || player.age_group) === squadFilter
     return matchesSearch && matchesFilter && matchesSquad
   })
 
@@ -640,7 +640,7 @@ export default function PlayersPage() {
             </div>
             {(() => {
               // Only offer squads that actually exist in the roster.
-              const squads = Array.from(new Set(players.map((p) => p.squad || p.age_group).filter(Boolean))) as string[]
+              const squads = Array.from(new Set(players.map((p) => p.squad || p.squad_age_group || p.age_group).filter(Boolean))) as string[]
               if (squads.length === 0) return null
               return (
                 <div className="relative">
@@ -687,9 +687,9 @@ export default function PlayersPage() {
                     <span className="px-2 py-1 rounded-full bg-tm-surface-hover text-tm-text-1 capitalize">
                       {formatPlayerPosition(player.position)}
                     </span>
-                    {(player.squad || player.age_group) && (
+                    {(player.squad || player.squad_age_group || player.age_group) && (
                       <span className="px-2 py-1 rounded-full font-semibold bg-tm-secondary/10 text-tm-secondary">
-                        {player.squad || player.age_group}
+                        {player.squad || player.squad_age_group || player.age_group}
                       </span>
                     )}
                     <span className={`px-2 py-1 rounded-full font-medium ${
@@ -820,8 +820,8 @@ export default function PlayersPage() {
                       <td className="px-6 py-4 text-sm font-mono text-tm-secondary whitespace-nowrap">{player.player_number_display || '—'}</td>
                       <td className="px-6 py-4 text-sm text-tm-text-3">
                         <span className="capitalize">{formatPlayerPosition(player.position)}</span>
-                        {(player.squad || player.age_group) && (
-                          <span className="ml-2 inline-block px-2 py-0.5 rounded-full text-[11px] font-semibold bg-tm-secondary/10 text-tm-secondary align-middle">{player.squad || player.age_group}</span>
+                        {(player.squad || player.squad_age_group || player.age_group) && (
+                          <span className="ml-2 inline-block px-2 py-0.5 rounded-full text-[11px] font-semibold bg-tm-secondary/10 text-tm-secondary align-middle">{player.squad || player.squad_age_group || player.age_group}</span>
                         )}
                       </td>
                       <td className="px-6 py-4">
@@ -1056,8 +1056,8 @@ export default function PlayersPage() {
                   {selectedPlayer.player_number_display && (
                     <p className="text-sm font-mono text-tm-secondary">Player No. {selectedPlayer.player_number_display}</p>
                   )}
-                  {(selectedPlayer.squad || selectedPlayer.age_group) && (
-                    <p className="text-sm text-tm-text-3">Squad: <span className="font-semibold text-tm-secondary">{selectedPlayer.squad || selectedPlayer.age_group}</span></p>
+                  {(selectedPlayer.squad || selectedPlayer.squad_age_group || selectedPlayer.age_group) && (
+                    <p className="text-sm text-tm-text-3">Squad: <span className="font-semibold text-tm-secondary">{selectedPlayer.squad || selectedPlayer.squad_age_group || selectedPlayer.age_group}</span></p>
                   )}
                   <p className="text-sm text-tm-text-3">{selectedPlayer.email}</p>
                   {selectedPlayer.phone && <p className="text-sm text-tm-text-3">{selectedPlayer.phone}</p>}

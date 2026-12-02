@@ -25,6 +25,7 @@ import {
   Dumbbell,
   ChevronDown,
   MoreVertical,
+  ShieldCheck,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useSidebar } from '@/contexts/SidebarContext'
@@ -48,6 +49,7 @@ const navigationItems: NavItem[] = [
   { section: 'main', name: 'Performance', href: '/performance', icon: BarChart3 },
   { section: 'main', name: 'Training', href: '/training', icon: Calendar, roles: ['player', 'coach', 'asst_coach', 'data_admin', 'admin', 'club_captain'] },
   { section: 'main', name: 'Fixtures', href: '/fixtures', icon: Trophy, roles: ['coach', 'asst_coach', 'data_admin', 'admin', 'club_captain'] },
+  { section: 'club', name: 'Squads', href: '/squads', icon: ShieldCheck, roles: ['admin', 'data_admin', 'coach', 'asst_coach'] },
   { section: 'club', name: 'Health & injuries', href: '/dashboard/physio', icon: HeartPulse, roles: ['physio', 'admin', 'coach', 'asst_coach', 'data_admin', 'club_captain'] },
   { section: 'club', name: 'Gym & fitness', href: '/gym', icon: Dumbbell, roles: ['player', 'coach', 'asst_coach', 'data_admin', 'admin'] },
   { section: 'club', name: 'Finance', href: '/finance', icon: DollarSign, roles: ['finance_admin', 'admin'] },

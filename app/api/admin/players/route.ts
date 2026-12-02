@@ -4,6 +4,7 @@ import { createClient as createServiceClient } from '@supabase/supabase-js'
 import { formatPlayerNumber } from '@/lib/playerNumber'
 import { ageGroupFor, getCurrentSeasonYear } from '@/lib/ageGroups'
 import { squadName } from '@/lib/squads'
+import { getCoachSquadKeys } from '@/lib/squadCoaches'
 
 export const dynamic = 'force-dynamic'
 
@@ -251,11 +252,25 @@ export async function GET(request: NextRequest) {
       }
     }) || []
 
-    console.log(`Fetched ${formattedPlayers.length} players from database`)
+    // Coach scoping: a coach/asst_coach assigned to one or more squads only
+    // sees players in those squads. A coach with no assignments is unscoped
+    // (sees everyone), so existing coaches aren't suddenly blind.
+    let visiblePlayers = formattedPlayers
+    if (profile.role === 'coach' || profile.role === 'asst_coach') {
+      const keys = await getCoachSquadKeys(supabaseAdmin, authUser.id)
+      if (keys) {
+        visiblePlayers = formattedPlayers.filter((p: any) => {
+          const k = p.age_group && p.gender ? `${p.age_group}:${p.gender}` : null
+          return k !== null && keys.has(k)
+        })
+      }
+    }
 
-    return NextResponse.json({ 
-      players: formattedPlayers,
-      count: formattedPlayers.length 
+    console.log(`Fetched ${visiblePlayers.length} players from database`)
+
+    return NextResponse.json({
+      players: visiblePlayers,
+      count: visiblePlayers.length
     })
   } catch (error: any) {
     console.error('Error fetching players:', error)

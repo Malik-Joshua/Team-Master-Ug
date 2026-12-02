@@ -26,3 +26,14 @@ export function squadName(ageGroup: AgeGroup | null | undefined, gender: Gender 
 export const ALL_SQUADS: string[] = (['Senior', 'U19', 'U17', 'U15', 'U13'] as AgeGroup[]).flatMap(
   (ag) => [squadName(ag, 'male')!, squadName(ag, 'female')!],
 )
+
+/** Every squad as a concrete {ageGroup, gender, name} the admin can assign a coach to. */
+export const SQUAD_DEFS: { ageGroup: AgeGroup; gender: Gender; name: string }[] = (['Senior', 'U19', 'U17', 'U15', 'U13'] as AgeGroup[]).flatMap(
+  (ag) => (['male', 'female'] as Gender[]).map((g) => ({ ageGroup: ag, gender: g, name: squadName(ag, g)! })),
+)
+
+/** Stable key for a squad identity (age group + gender). */
+export function squadKey(ageGroup: string | null | undefined, gender: string | null | undefined): string | null {
+  if (!ageGroup || !gender) return null
+  return `${ageGroup}:${gender}`
+}

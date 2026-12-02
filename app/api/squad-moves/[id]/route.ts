@@ -7,7 +7,7 @@ import { db } from '@/lib/db-helpers'
 
 export const dynamic = 'force-dynamic'
 
-const MANAGER_ROLES = ['admin', 'data_admin']
+const COACH_ROLES = ['coach', 'asst_coach']
 
 function admin() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL
@@ -41,19 +41,21 @@ export async function PATCH(request: NextRequest, { params }: { params: { id: st
     if (reqErr || !req) return NextResponse.json({ error: 'Request not found' }, { status: 404 })
     if (req.status !== 'pending') return NextResponse.json({ error: `This request was already ${req.status}.` }, { status: 409 })
 
-    const isManager = MANAGER_ROLES.includes(profile.role)
+    // Only coaches act on moves — admins assign coaches to squads but do not
+    // approve/cancel moves.
+    if (!COACH_ROLES.includes(profile.role)) {
+      return NextResponse.json({ error: 'Only coaches can act on squad move requests.' }, { status: 403 })
+    }
 
     if (action === 'cancel') {
-      if (!isManager && req.requested_by !== authUser.id) {
-        return NextResponse.json({ error: 'Only the coach who made the request (or an admin) can cancel it.' }, { status: 403 })
+      if (req.requested_by !== authUser.id) {
+        return NextResponse.json({ error: 'Only the coach who made the request can cancel it.' }, { status: 403 })
       }
     } else {
-      // accept / reject — a manager, or a coach of the target squad.
-      if (!isManager) {
-        const keys = (await getCoachSquadKeys(supabaseAdmin, authUser.id)) || new Set<string>()
-        if (!keys.has(`${req.to_age_group}:${req.to_gender}`)) {
-          return NextResponse.json({ error: 'Only the coach of the receiving squad (or an admin) can decide this.' }, { status: 403 })
-        }
+      // accept / reject — a coach of the receiving squad.
+      const keys = (await getCoachSquadKeys(supabaseAdmin, authUser.id)) || new Set<string>()
+      if (!keys.has(`${req.to_age_group}:${req.to_gender}`)) {
+        return NextResponse.json({ error: 'Only the coach of the receiving squad can decide this.' }, { status: 403 })
       }
     }
 

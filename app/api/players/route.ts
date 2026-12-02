@@ -52,6 +52,12 @@ export async function POST(request: NextRequest) {
     const gender = body.gender === 'male' || body.gender === 'female' ? body.gender : null
     const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : body.email
 
+    // Optional explicit squad placement (e.g. the CSV importer picks a target
+    // squad for everyone in the file). Validated against the allowed values.
+    const AGE_GROUPS = ['U13', 'U15', 'U17', 'U19', 'Senior']
+    const squad_age_group = AGE_GROUPS.includes(body.squad_age_group) ? body.squad_age_group : null
+    const squad_gender = body.squad_gender === 'male' || body.squad_gender === 'female' ? body.squad_gender : null
+
     // Validate required fields
     if (!name || !email || !body.position) {
       return NextResponse.json(
@@ -162,19 +168,31 @@ export async function POST(request: NextRequest) {
     }
 
     // Create player record
-    const { data: playerRecord, error: playerError } = await supabase
+    const basePlayer = {
+      user_id: authData.user.id,
+      position,
+      category: category || positionCategory(position),
+      jersey_number: jersey_number && !isNaN(parseInt(jersey_number)) ? parseInt(jersey_number) : null,
+      date_of_birth: date_of_birth || null,
+      height_cm: height_cm ? parseInt(height_cm) : null,
+      weight_kg: weight_kg ? parseFloat(weight_kg) : null,
+    }
+    const squadCols = squad_age_group ? { squad_age_group, squad_gender } : {}
+    let { data: playerRecord, error: playerError } = await supabase
       .from('players')
-      .insert({
-        user_id: authData.user.id,
-        position,
-        category: category || positionCategory(position),
-        jersey_number: jersey_number && !isNaN(parseInt(jersey_number)) ? parseInt(jersey_number) : null,
-        date_of_birth: date_of_birth || null,
-        height_cm: height_cm ? parseInt(height_cm) : null,
-        weight_kg: weight_kg ? parseFloat(weight_kg) : null,
-      })
+      .insert({ ...basePlayer, ...squadCols })
       .select()
       .single()
+
+    // If the squad columns aren't there yet (migration 068 not run), retry
+    // without them rather than failing the whole import row.
+    if (playerError && squad_age_group && (playerError.code === '42703' || playerError.code === 'PGRST204' || /column .* does not exist|schema cache/i.test(playerError.message || ''))) {
+      ({ data: playerRecord, error: playerError } = await supabase
+        .from('players')
+        .insert(basePlayer)
+        .select()
+        .single())
+    }
 
     if (playerError) {
       // Clean up if player record creation fails

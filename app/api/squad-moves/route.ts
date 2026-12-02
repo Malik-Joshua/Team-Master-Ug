@@ -117,20 +117,26 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'That player is already in this squad.' }, { status: 400 })
     }
 
-    // Authorise: managers can move anyone; a coach can only move a player who
-    // is currently in one of the squads they coach.
-    if (!MANAGER_ROLES.includes(profile.role)) {
-      if (!COACH_ROLES.includes(profile.role)) {
-        return NextResponse.json({ error: 'Only coaches and admins can move players.' }, { status: 403 })
-      }
-      const keys = (await getCoachSquadKeys(supabaseAdmin, authUser.id)) || new Set<string>()
-      const coachSquads = [...keys].map((k) => { const [ag, g] = k.split(':'); return { ag, g } })
-      // Same gender-forgiving match as the roster: a coach manages players in
-      // their age group, including ones whose gender isn't set yet.
-      const canManage = !!current.ageGroup && coachSquads.some((cs) => cs.ag === current.ageGroup && (current.gender == null || current.gender === cs.g))
-      if (!canManage) {
-        return NextResponse.json({ error: "You can only move players who are in a squad you coach." }, { status: 403 })
-      }
+    // Authorise: only a coach/asst_coach may request a move, and only for a
+    // player who is currently in one of the squads they coach. Admins assign
+    // coaches to squads but do not request/approve moves.
+    if (!COACH_ROLES.includes(profile.role)) {
+      return NextResponse.json({ error: 'Only coaches can request squad moves.' }, { status: 403 })
+    }
+    const keys = (await getCoachSquadKeys(supabaseAdmin, authUser.id)) || new Set<string>()
+    const coachSquads = [...keys].map((k) => { const [ag, g] = k.split(':'); return { ag, g } })
+    // Same gender-forgiving match as the roster: a coach manages players in
+    // their age group, including ones whose gender isn't set yet.
+    const canManage = !!current.ageGroup && coachSquads.some((cs) => cs.ag === current.ageGroup && (current.gender == null || current.gender === cs.g))
+    if (!canManage) {
+      return NextResponse.json({ error: "You can only move players who are in a squad you coach." }, { status: 403 })
+    }
+
+    // The receiving squad must have a coach to accept/reject the request —
+    // admins no longer act on moves, so a coachless target would strand it.
+    const targetCoaches = await getCoachesForSquad(supabaseAdmin, to_age_group, to_gender)
+    if (targetCoaches.length === 0) {
+      return NextResponse.json({ error: 'That squad has no coach yet. Ask an admin to assign one before moving a player in.' }, { status: 409 })
     }
 
     const { data: created, error: insErr } = await supabaseAdmin
@@ -156,11 +162,10 @@ export async function POST(request: NextRequest) {
       throw insErr
     }
 
-    // Notify the receiving squad's coach(es); if none, notify admins.
+    // Notify the receiving squad's coach(es) — guaranteed to exist (checked above).
     try {
       const { data: playerProfile } = await supabaseAdmin.from('user_profiles').select('name').eq('user_id', player_user_id).single()
       const targetName = squadName(to_age_group as any, to_gender as any)
-      const recipients = await getCoachesForSquad(supabaseAdmin, to_age_group, to_gender)
       const payload = {
         title: 'Squad move request',
         message: `${profile.role === 'asst_coach' ? 'An assistant coach' : 'A coach'} wants to move ${playerProfile?.name || 'a player'} into ${targetName}. Review to accept or reject.`,
@@ -169,11 +174,7 @@ export async function POST(request: NextRequest) {
         reference_id: created.id,
         reference_type: 'squad_move',
       }
-      if (recipients.length) {
-        await Promise.all(recipients.map((uid) => db.createNotification({ user_id: uid, ...payload })))
-      } else {
-        await db.createNotificationForRole('admin', payload)
-      }
+      await Promise.all(targetCoaches.map((uid) => db.createNotification({ user_id: uid, ...payload })))
     } catch (nErr) {
       console.error('[squad-moves POST] notify failed:', nErr)
     }

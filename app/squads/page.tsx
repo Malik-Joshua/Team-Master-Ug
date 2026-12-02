@@ -4,29 +4,75 @@ import { useEffect, useState, useCallback } from 'react'
 import Layout from '@/components/Layout'
 import { createClient } from '@/lib/supabase/client'
 import RefreshButton from '@/components/RefreshButton'
-import { Users, X, Plus, ShieldCheck } from 'lucide-react'
+import { Users, X, Plus, ShieldCheck, ArrowRightLeft } from 'lucide-react'
 import { SQUAD_DEFS } from '@/lib/squads'
 
 interface Assignment { id: string; coach_user_id: string; coach_name: string; age_group: string; gender: string }
 interface Coach { user_id: string; name: string; role: string }
 interface MoveReq { id: string; player_name: string; from_squad: string | null; to_squad: string | null; status: string; note: string | null; requested_by_name: string; created_at: string }
+interface SquadRef { id?: string; age_group: string; gender: string; name: string | null }
+interface Player {
+  id: string
+  user_id?: string
+  name: string
+  position?: string
+  category?: string
+  status: string
+  profile_picture_url?: string | null
+  jersey_number?: number | string | null
+  player_number_display?: string | null
+  squad_age_group?: string | null
+  squad_gender?: string | null
+  games_played?: number
+  sessions_attended?: number
+  sessions_total?: number
+}
 
 const roleLabel = (r: string) => (r === 'asst_coach' ? 'Asst. Coach' : 'Coach')
+const COACH_ROLES = ['coach', 'asst_coach']
+
+function formatPosition(p?: string) { return p ? p.replace(/_/g, ' ') : 'Position not set' }
+
+// Fitness-style status label for the card (matches the reference "Fit" tile).
+function statusLabel(status: string): { text: string; tone: string } {
+  const s = (status || '').toLowerCase()
+  if (s === 'injured') return { text: 'Injured', tone: 'text-[#E05757]' }
+  if (s === 'suspended' || s === 'fired') return { text: s === 'fired' ? 'Released' : 'Suspended', tone: 'text-warning' }
+  if (s === 'inactive') return { text: 'Inactive', tone: 'text-tm-text-3' }
+  return { text: 'Fit', tone: 'text-success' }
+}
+
+// Gender-forgiving squad match, mirroring the roster scoping: a player belongs
+// to a squad when the age group matches and their gender is unset or equal.
+function squadMatches(p: Player, ageGroup: string, gender: string) {
+  if (p.squad_age_group !== ageGroup) return false
+  return p.squad_gender == null || p.squad_gender === gender
+}
 
 export default function SquadsPage() {
   const [user, setUser] = useState<any>(null)
   const [loading, setLoading] = useState(true)
   const [assignments, setAssignments] = useState<Assignment[]>([])
   const [coaches, setCoaches] = useState<Coach[]>([])
-  const [mySquads, setMySquads] = useState<{ id: string; name: string | null }[]>([])
+  const [mySquads, setMySquads] = useState<SquadRef[]>([])
+  const [players, setPlayers] = useState<Player[]>([])
   const [incoming, setIncoming] = useState<MoveReq[]>([])
   const [outgoing, setOutgoing] = useState<MoveReq[]>([])
+  // The squad whose players are shown in the card grid ("ageGroup:gender").
+  const [selectedKey, setSelectedKey] = useState<string | null>(null)
   // Per-squad "which coach to add" selection, keyed by "ageGroup:gender".
   const [pick, setPick] = useState<Record<string, string>>({})
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  // Move request (coach only) — the player being moved + target + note.
+  const [moveFor, setMoveFor] = useState<Player | null>(null)
+  const [moveTarget, setMoveTarget] = useState<string>('')
+  const [moveNote, setMoveNote] = useState<string>('')
+  const [moveBusy, setMoveBusy] = useState(false)
+  const [moveMsg, setMoveMsg] = useState<{ ok: boolean; text: string } | null>(null)
 
   const isManager = user && (user.role === 'admin' || user.role === 'data_admin')
+  const isCoach = user && COACH_ROLES.includes(user.role)
 
   const load = useCallback(async () => {
     const supabase = createClient()
@@ -49,6 +95,13 @@ export default function SquadsPage() {
         if (res.ok) setMySquads(data.squads || [])
       } catch { /* ignore */ }
     }
+
+    // Players (coach-scoped server-side) — powers the per-squad card grid.
+    try {
+      const pr = await fetch('/api/admin/players')
+      const pd = await pr.json()
+      if (pr.ok) setPlayers(pd.players || [])
+    } catch { /* ignore */ }
 
     // Move requests are relevant to both managers and coaches.
     try {
@@ -73,6 +126,30 @@ export default function SquadsPage() {
       await load()
     } catch (e: any) { setError(e.message) } finally { setBusy(null) }
   }
+
+  const submitMove = async () => {
+    if (!moveFor || !moveTarget) return
+    const [to_age_group, to_gender] = moveTarget.split(':')
+    setMoveBusy(true); setMoveMsg(null)
+    try {
+      const res = await fetch('/api/squad-moves', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ player_user_id: moveFor.user_id || moveFor.id, to_age_group, to_gender, note: moveNote || undefined }),
+      })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || 'Failed to request move')
+      setMoveMsg({ ok: true, text: 'Move requested — the receiving squad’s coach will accept or reject it.' })
+      setMoveTarget(''); setMoveNote('')
+      await load()
+    } catch (e: any) {
+      setMoveMsg({ ok: false, text: e.message })
+    } finally {
+      setMoveBusy(false)
+    }
+  }
+
+  const openMove = (p: Player) => { setMoveFor(p); setMoveTarget(''); setMoveNote(''); setMoveMsg(null) }
 
   useEffect(() => { load() }, [load])
 
@@ -118,6 +195,14 @@ export default function SquadsPage() {
   }
   if (!user) return null
 
+  // Which squads this user can browse: admins see all, coaches see theirs.
+  const browseSquads: SquadRef[] = isManager
+    ? SQUAD_DEFS.map((s) => ({ age_group: s.ageGroup, gender: s.gender, name: s.name }))
+    : mySquads
+  const countFor = (s: SquadRef) => players.filter((p) => squadMatches(p, s.age_group, s.gender)).length
+  const selected = selectedKey ? browseSquads.find((s) => `${s.age_group}:${s.gender}` === selectedKey) : null
+  const selectedPlayers = selected ? players.filter((p) => squadMatches(p, selected.age_group, selected.gender)) : []
+
   return (
     <Layout pageTitle="Squads">
       <div className="space-y-6">
@@ -125,7 +210,7 @@ export default function SquadsPage() {
           <div>
             <h1 className="text-[20px] font-medium text-tm-text-1">Squads &amp; Coaches</h1>
             <p className="text-[13px] text-tm-text-3">
-              {isManager ? 'Assign coaches to squads. A coach only sees the players in the squads they are assigned to.' : 'The squads you coach.'}
+              {isManager ? 'Assign coaches to squads, then tap a squad to see its players.' : 'Tap a squad to see its players. Request a move to send a player to another squad.'}
             </p>
           </div>
           <RefreshButton onRefresh={load} />
@@ -135,11 +220,106 @@ export default function SquadsPage() {
           <div className="bg-[#E05757]/10 border border-[#E05757]/30 text-[#E05757] rounded-[6px] px-4 py-3 text-sm">{error}</div>
         )}
 
-        {/* Pending move requests — the receiving coach (or admin) decides. */}
+        {/* Squad tiles — tap to load that squad's players as cards. */}
+        <div>
+          <h2 className="text-sm font-bold uppercase tracking-wider text-tm-text-3 mb-3">Squads</h2>
+          {browseSquads.length === 0 ? (
+            <div className="bg-tm-surface rounded-card border border-tm-border shadow-soft p-6 text-center">
+              <div className="inline-flex items-center justify-center w-14 h-14 bg-tm-surface-hover rounded-full mb-3">
+                <Users className="w-7 h-7 text-tm-text-3" />
+              </div>
+              <h3 className="font-bold text-tm-text-1 mb-1">No squads assigned yet</h3>
+              <p className="text-sm text-tm-text-3">An admin assigns you to a squad; it will appear here with its players.</p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+              {browseSquads.map((s) => {
+                const key = `${s.age_group}:${s.gender}`
+                const active = key === selectedKey
+                return (
+                  <button
+                    key={key}
+                    onClick={() => setSelectedKey(active ? null : key)}
+                    className={`group text-left rounded-card border p-4 transition-all ${active ? 'border-tm-secondary bg-tm-secondary/10 shadow-soft' : 'border-tm-border bg-tm-surface hover:border-tm-secondary/50 hover:bg-tm-surface-hover'}`}
+                  >
+                    <div className={`inline-flex items-center justify-center w-10 h-10 rounded-full mb-2 ${active ? 'bg-tm-secondary text-tm-on-secondary' : 'bg-tm-secondary/10 text-tm-secondary'}`}>
+                      <ShieldCheck className="w-5 h-5" />
+                    </div>
+                    <p className="font-bold text-tm-text-1 leading-tight">{s.name}</p>
+                    <p className="text-xs text-tm-text-3 mt-0.5">{countFor(s)} player{countFor(s) === 1 ? '' : 's'}</p>
+                  </button>
+                )
+              })}
+            </div>
+          )}
+        </div>
+
+        {/* Selected squad's players — the referenced card format. */}
+        {selected && (
+          <div className="bg-tm-surface rounded-card border border-tm-border shadow-soft p-5">
+            <div className="flex items-center justify-between mb-4">
+              <h2 className="text-base font-bold text-tm-text-1">{selected.name} <span className="text-tm-text-3 font-normal">· {selectedPlayers.length} player{selectedPlayers.length === 1 ? '' : 's'}</span></h2>
+              <button onClick={() => setSelectedKey(null)} className="p-1.5 rounded-lg text-tm-text-3 hover:bg-tm-surface-hover hover:text-tm-text-1 transition-colors"><X className="w-4 h-4" /></button>
+            </div>
+            {selectedPlayers.length === 0 ? (
+              <p className="text-sm text-tm-text-3 py-6 text-center">No players in this squad yet.</p>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+                {selectedPlayers.map((p) => {
+                  const st = statusLabel(p.status)
+                  const total = p.sessions_total || 0
+                  const rate = total > 0 ? Math.round(((p.sessions_attended || 0) / total) * 100) : null
+                  return (
+                    <div key={p.id} className="rounded-card border border-tm-border bg-tm-surface-hover p-4">
+                      <div className="flex items-center gap-3">
+                        {p.profile_picture_url ? (
+                          <img src={p.profile_picture_url} alt={p.name} className="w-14 h-14 rounded-full object-cover flex-shrink-0 border-2 border-tm-secondary/40" />
+                        ) : (
+                          <div className="w-14 h-14 rounded-full flex items-center justify-center font-bold text-lg flex-shrink-0 bg-tm-secondary/15 text-tm-secondary">
+                            {p.name.charAt(0).toUpperCase()}
+                          </div>
+                        )}
+                        <div className="min-w-0 flex-1">
+                          <p className="font-bold text-tm-text-1 truncate">{p.name}</p>
+                          <p className="text-xs text-tm-text-3 capitalize truncate">{formatPosition(p.position)}{p.category ? ` • ${p.category}` : ''}</p>
+                          <p className="text-xs text-tm-text-3">Jersey: {p.jersey_number != null && p.jersey_number !== '' ? `#${p.jersey_number}` : '—'}{p.player_number_display ? ` · ${p.player_number_display}` : ''}</p>
+                        </div>
+                      </div>
+                      <div className="grid grid-cols-3 gap-2 mt-3">
+                        <div className="rounded-lg bg-tm-surface px-2 py-2 text-center">
+                          <p className="text-[10px] uppercase tracking-wider text-tm-text-3">Status</p>
+                          <p className={`text-sm font-bold ${st.tone}`}>{st.text}</p>
+                        </div>
+                        <div className="rounded-lg bg-tm-surface px-2 py-2 text-center">
+                          <p className="text-[10px] uppercase tracking-wider text-tm-text-3">Attend.</p>
+                          <p className="text-sm font-bold text-tm-text-1">{rate == null ? '—' : `${rate}%`}</p>
+                        </div>
+                        <div className="rounded-lg bg-tm-surface px-2 py-2 text-center">
+                          <p className="text-[10px] uppercase tracking-wider text-tm-text-3">Caps</p>
+                          <p className="text-sm font-bold text-tm-text-1">{p.games_played || 0}</p>
+                        </div>
+                      </div>
+                      {isCoach && (
+                        <button
+                          onClick={() => openMove(p)}
+                          className="mt-3 w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 border border-tm-border rounded-[6px] text-sm font-semibold text-tm-text-1 hover:bg-tm-secondary/10 hover:text-tm-secondary transition-colors"
+                        >
+                          <ArrowRightLeft className="w-4 h-4" /> Request move
+                        </button>
+                      )}
+                    </div>
+                  )
+                })}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Pending move requests — the receiving coach decides. Admins see them read-only. */}
         {incoming.length > 0 && (
           <div className="bg-tm-surface rounded-card border border-tm-border shadow-soft p-5">
             <h2 className="text-sm font-bold uppercase tracking-wider text-tm-text-3 mb-3">
-              {isManager ? 'Pending move requests' : 'Requests into your squads'} ({incoming.length})
+              {isManager ? 'Pending move requests (coaches decide)' : 'Requests into your squads'} ({incoming.length})
             </h2>
             <div className="space-y-2">
               {incoming.map((r) => (
@@ -152,18 +332,22 @@ export default function SquadsPage() {
                     </p>
                     <p className="text-xs text-tm-text-3">Requested by {r.requested_by_name}{r.note ? ` · “${r.note}”` : ''}</p>
                   </div>
-                  <div className="flex items-center gap-2 flex-shrink-0">
-                    <button
-                      onClick={() => decide(r.id, 'accept')}
-                      disabled={busy === r.id}
-                      className="px-3 py-1.5 bg-success text-white rounded-[6px] text-sm font-semibold hover:opacity-90 transition-colors disabled:opacity-50"
-                    >Accept</button>
-                    <button
-                      onClick={() => decide(r.id, 'reject')}
-                      disabled={busy === r.id}
-                      className="px-3 py-1.5 border border-tm-border text-tm-text-1 rounded-[6px] text-sm font-semibold hover:bg-[#E05757]/10 hover:text-[#E05757] transition-colors disabled:opacity-50"
-                    >Reject</button>
-                  </div>
+                  {isCoach ? (
+                    <div className="flex items-center gap-2 flex-shrink-0">
+                      <button
+                        onClick={() => decide(r.id, 'accept')}
+                        disabled={busy === r.id}
+                        className="px-3 py-1.5 bg-success text-white rounded-[6px] text-sm font-semibold hover:opacity-90 transition-colors disabled:opacity-50"
+                      >Accept</button>
+                      <button
+                        onClick={() => decide(r.id, 'reject')}
+                        disabled={busy === r.id}
+                        className="px-3 py-1.5 border border-tm-border text-tm-text-1 rounded-[6px] text-sm font-semibold hover:bg-[#E05757]/10 hover:text-[#E05757] transition-colors disabled:opacity-50"
+                      >Reject</button>
+                    </div>
+                  ) : (
+                    <span className="px-2 py-0.5 rounded-full text-xs font-semibold bg-warning/10 text-warning flex-shrink-0">Pending</span>
+                  )}
                 </div>
               ))}
             </div>
@@ -192,7 +376,7 @@ export default function SquadsPage() {
                       {!isManager && <p className="text-xs text-tm-text-3">Requested by {r.requested_by_name}</p>}
                     </div>
                     <span className={`px-2 py-0.5 rounded-full text-xs font-semibold capitalize flex-shrink-0 ${tone}`}>{r.status}</span>
-                    {r.status === 'pending' && (
+                    {isCoach && r.status === 'pending' && (
                       <button
                         onClick={() => decide(r.id, 'cancel')}
                         disabled={busy === r.id}
@@ -206,86 +390,112 @@ export default function SquadsPage() {
           </div>
         )}
 
-        {/* Coach view — read-only list of their squads */}
-        {!isManager && (
-          <div className="bg-tm-surface rounded-card border border-tm-border shadow-soft p-6">
-            {mySquads.length === 0 ? (
-              <div className="text-center py-10">
-                <div className="inline-flex items-center justify-center w-16 h-16 bg-tm-surface-hover rounded-full mb-3">
-                  <Users className="w-8 h-8 text-tm-text-3" />
-                </div>
-                <h3 className="font-bold text-tm-text-1 mb-1">No squads assigned yet</h3>
-                <p className="text-sm text-tm-text-3">An admin assigns you to a squad; it will appear here and your roster will scope to it.</p>
-              </div>
-            ) : (
-              <div className="flex flex-wrap gap-2">
-                {mySquads.map((s) => (
-                  <span key={s.id} className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-tm-secondary/10 text-tm-secondary font-semibold text-sm">
-                    <ShieldCheck className="w-4 h-4" /> {s.name}
-                  </span>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-
         {/* Admin view — manage each squad's coaches */}
         {isManager && (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {SQUAD_DEFS.map((sq) => {
-              const key = `${sq.ageGroup}:${sq.gender}`
-              const rows = assignmentsFor(sq.ageGroup, sq.gender)
-              const assignedIds = new Set(rows.map((r) => r.coach_user_id))
-              const available = coaches.filter((c) => !assignedIds.has(c.user_id))
-              return (
-                <div key={key} className="bg-tm-surface rounded-card border border-tm-border shadow-soft p-5">
-                  <h3 className="font-bold text-tm-text-1 mb-3">{sq.name}</h3>
+          <div>
+            <h2 className="text-sm font-bold uppercase tracking-wider text-tm-text-3 mb-3">Manage coaches</h2>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {SQUAD_DEFS.map((sq) => {
+                const key = `${sq.ageGroup}:${sq.gender}`
+                const rows = assignmentsFor(sq.ageGroup, sq.gender)
+                const assignedIds = new Set(rows.map((r) => r.coach_user_id))
+                const available = coaches.filter((c) => !assignedIds.has(c.user_id))
+                return (
+                  <div key={key} className="bg-tm-surface rounded-card border border-tm-border shadow-soft p-5">
+                    <h3 className="font-bold text-tm-text-1 mb-3">{sq.name}</h3>
 
-                  <div className="flex flex-wrap gap-2 mb-4 min-h-[2rem]">
-                    {rows.length === 0 ? (
-                      <span className="text-sm text-tm-text-3">No coach assigned</span>
-                    ) : (
-                      rows.map((r) => (
-                        <span key={r.id} className="inline-flex items-center gap-1.5 pl-3 pr-1.5 py-1 rounded-full bg-tm-secondary/10 text-tm-secondary text-sm font-medium">
-                          {r.coach_name}
-                          <button
-                            onClick={() => drop(r.id)}
-                            disabled={busy === r.id}
-                            title={`Remove ${r.coach_name}`}
-                            className="p-0.5 rounded-full hover:bg-[#E05757]/15 hover:text-[#E05757] transition-colors disabled:opacity-50"
-                          >
-                            <X className="w-3.5 h-3.5" />
-                          </button>
-                        </span>
-                      ))
-                    )}
-                  </div>
+                    <div className="flex flex-wrap gap-2 mb-4 min-h-[2rem]">
+                      {rows.length === 0 ? (
+                        <span className="text-sm text-tm-text-3">No coach assigned</span>
+                      ) : (
+                        rows.map((r) => (
+                          <span key={r.id} className="inline-flex items-center gap-1.5 pl-3 pr-1.5 py-1 rounded-full bg-tm-secondary/10 text-tm-secondary text-sm font-medium">
+                            {r.coach_name}
+                            <button
+                              onClick={() => drop(r.id)}
+                              disabled={busy === r.id}
+                              title={`Remove ${r.coach_name}`}
+                              className="p-0.5 rounded-full hover:bg-[#E05757]/15 hover:text-[#E05757] transition-colors disabled:opacity-50"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </span>
+                        ))
+                      )}
+                    </div>
 
-                  <div className="flex items-center gap-2">
-                    <select
-                      value={pick[key] || ''}
-                      onChange={(e) => setPick((p) => ({ ...p, [key]: e.target.value }))}
-                      className="tm-input flex-1 text-sm"
-                    >
-                      <option value="">Add a coach…</option>
-                      {available.map((c) => (
-                        <option key={c.user_id} value={c.user_id}>{c.name} ({roleLabel(c.role)})</option>
-                      ))}
-                    </select>
-                    <button
-                      onClick={() => assign(sq.ageGroup, sq.gender)}
-                      disabled={!pick[key] || busy === key}
-                      className="inline-flex items-center gap-1 px-3 py-2 bg-tm-secondary text-tm-on-secondary rounded-[6px] text-sm font-semibold hover:opacity-90 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                    >
-                      <Plus className="w-4 h-4" /> Add
-                    </button>
+                    <div className="flex items-center gap-2">
+                      <select
+                        value={pick[key] || ''}
+                        onChange={(e) => setPick((p) => ({ ...p, [key]: e.target.value }))}
+                        className="tm-input flex-1 text-sm"
+                      >
+                        <option value="">Add a coach…</option>
+                        {available.map((c) => (
+                          <option key={c.user_id} value={c.user_id}>{c.name} ({roleLabel(c.role)})</option>
+                        ))}
+                      </select>
+                      <button
+                        onClick={() => assign(sq.ageGroup, sq.gender)}
+                        disabled={!pick[key] || busy === key}
+                        className="inline-flex items-center gap-1 px-3 py-2 bg-tm-secondary text-tm-on-secondary rounded-[6px] text-sm font-semibold hover:opacity-90 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                      >
+                        <Plus className="w-4 h-4" /> Add
+                      </button>
+                    </div>
                   </div>
-                </div>
-              )
-            })}
+                )
+              })}
+            </div>
           </div>
         )}
       </div>
+
+      {/* Move request modal (coach only) */}
+      {moveFor && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50" onClick={() => setMoveFor(null)}>
+          <div className="bg-tm-surface rounded-card border border-tm-border shadow-soft w-full max-w-md p-5" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between mb-3">
+              <h3 className="font-bold text-tm-text-1">Move {moveFor.name}</h3>
+              <button onClick={() => setMoveFor(null)} className="p-1.5 rounded-lg text-tm-text-3 hover:bg-tm-surface-hover hover:text-tm-text-1"><X className="w-4 h-4" /></button>
+            </div>
+            {moveMsg && (
+              <div className={`mb-3 text-xs rounded-[6px] px-3 py-2 ${moveMsg.ok ? 'bg-success/10 text-success' : 'bg-[#E05757]/10 text-[#E05757]'}`}>{moveMsg.text}</div>
+            )}
+            {!moveMsg?.ok && (
+              <>
+                <label className="block text-sm font-semibold text-tm-text-1 mb-1">Target squad</label>
+                <select value={moveTarget} onChange={(e) => setMoveTarget(e.target.value)} className="tm-input w-full text-sm mb-3">
+                  <option value="">Choose a squad…</option>
+                  {SQUAD_DEFS.filter((sq) => `${sq.ageGroup}:${sq.gender}` !== `${moveFor.squad_age_group}:${moveFor.squad_gender}`).map((sq) => (
+                    <option key={sq.name} value={`${sq.ageGroup}:${sq.gender}`}>{sq.name}</option>
+                  ))}
+                </select>
+                <input
+                  type="text"
+                  value={moveNote}
+                  onChange={(e) => setMoveNote(e.target.value)}
+                  placeholder="Optional note for the receiving coach"
+                  className="tm-input w-full text-sm mb-4"
+                />
+                <div className="flex justify-end gap-2">
+                  <button onClick={() => setMoveFor(null)} className="px-4 py-2 border border-tm-border rounded-[6px] text-sm font-semibold text-tm-text-1 hover:bg-tm-surface-hover transition-colors">Cancel</button>
+                  <button
+                    onClick={submitMove}
+                    disabled={!moveTarget || moveBusy}
+                    className="px-4 py-2 bg-tm-secondary text-tm-on-secondary rounded-[6px] text-sm font-semibold hover:opacity-90 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                  >{moveBusy ? 'Requesting…' : 'Request move'}</button>
+                </div>
+              </>
+            )}
+            {moveMsg?.ok && (
+              <div className="flex justify-end">
+                <button onClick={() => setMoveFor(null)} className="px-4 py-2 bg-tm-secondary text-tm-on-secondary rounded-[6px] text-sm font-semibold hover:opacity-90 transition-colors">Done</button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </Layout>
   )
 }

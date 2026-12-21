@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { createClient as createServiceClient } from '@supabase/supabase-js'
+import { setRecordSquads } from '@/lib/recordSquads'
 
 export const dynamic = 'force-dynamic'
 
@@ -87,7 +88,18 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    return NextResponse.json({ success: true, session: newSession }, { status: 201 })
+    // Tag the session with the squad(s) it concerns. Non-fatal: the session is
+    // already created, so a squad-tag failure shouldn't lose it.
+    let squadWarning: string | undefined
+    try {
+      const res = await setRecordSquads(supabaseAdmin, 'training', newSession.id, body.squads)
+      if ((res as any).migrationRequired) squadWarning = 'Session saved, but squads were not tagged — run migration 069_record_squads.sql.'
+    } catch (e: any) {
+      console.error('[training sessions] squad tag failed:', e)
+      squadWarning = 'Session saved, but its squad tags could not be set.'
+    }
+
+    return NextResponse.json({ success: true, session: newSession, squadWarning }, { status: 201 })
   } catch (error: any) {
     console.error('Create training session error:', error)
     return NextResponse.json(

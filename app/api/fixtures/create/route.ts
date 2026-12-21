@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { createClient as createServiceClient } from '@supabase/supabase-js'
+import { setRecordSquads } from '@/lib/recordSquads'
 
 export const dynamic = 'force-dynamic'
 
@@ -121,6 +122,16 @@ export async function POST(request: NextRequest) {
       )
     }
 
+    // Tag the fixture with the squad(s) it concerns (non-fatal).
+    let squadWarning: string | undefined
+    try {
+      const res = await setRecordSquads(supabaseAdmin, 'match', match.id, body.squads)
+      if ((res as any).migrationRequired) squadWarning = 'Fixture saved, but squads were not tagged — run migration 069_record_squads.sql.'
+    } catch (e: any) {
+      console.error('[fixtures create] squad tag failed:', e)
+      squadWarning = 'Fixture saved, but its squad tags could not be set.'
+    }
+
     // Create notifications for coaches and assistant coaches about the new fixture
     try {
       // Get all coaches and assistant coaches
@@ -166,7 +177,8 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({
       success: true,
       message: 'Fixture created successfully',
-      data: match
+      data: match,
+      squadWarning,
     })
   } catch (error: any) {
     console.error('Fixture creation API error:', error)

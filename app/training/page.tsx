@@ -12,6 +12,8 @@ import { downloadUploadedFile } from '@/lib/file-download'
 import { useNow } from '@/hooks/useNow'
 import { isSessionLiveNow } from '@/lib/session-live'
 import LiveNowBadge from '@/components/ui/LiveNowBadge'
+import SquadMultiPicker from '@/components/SquadMultiPicker'
+import { SQUAD_DEFS } from '@/lib/squads'
 
 interface Player {
   id: string
@@ -30,6 +32,7 @@ interface TrainingSession {
   location?: string
   description?: string
   coach_name?: string
+  squads?: { ageGroup: string; gender: string; name: string | null }[]
 }
 
 interface AttendanceRecord {
@@ -159,6 +162,12 @@ export default function TrainingPage() {
     location: '',
     description: '',
   })
+  // Squad tagging: which squad(s) a new session is for, the caller's own
+  // squads (to default + pre-filter), and a per-session squad map for chips.
+  const [scheduleSquads, setScheduleSquads] = useState<string[]>([])
+  const [mySquadKeys, setMySquadKeys] = useState<string[]>([])
+  const [sessionSquads, setSessionSquads] = useState<Record<string, { ageGroup: string; gender: string; name: string | null }[]>>({})
+  const [squadFilter, setSquadFilter] = useState<string>('all') // 'all' | 'mine' | 'ag:gender'
   const [showUploadForm, setShowUploadForm] = useState(false)
   const [uploading, setUploading] = useState(false)
   const [uploadFile, setUploadFile] = useState<File | null>(null)
@@ -494,6 +503,57 @@ export default function TrainingPage() {
   useEffect(() => {
     loadData()
   }, [loadData])
+
+  // Does a session pass the current squad filter? Untagged sessions show only
+  // under "All squads".
+  const matchesSquadFilter = (sessionId: string) => {
+    if (squadFilter === 'all') return true
+    const list = sessionSquads[sessionId] || []
+    if (list.length === 0) return false
+    const keys = list.map((s) => `${s.ageGroup}:${s.gender}`)
+    if (squadFilter === 'mine') return keys.some((k) => mySquadKeys.includes(k))
+    return keys.includes(squadFilter)
+  }
+
+  // Small chip row for a session's squads.
+  const SquadChips = ({ sessionId }: { sessionId: string }) => {
+    const list = sessionSquads[sessionId] || []
+    if (list.length === 0) return null
+    return (
+      <div className="flex flex-wrap gap-1 mt-1 justify-center">
+        {list.map((s) => (
+          <span key={`${s.ageGroup}:${s.gender}`} className="inline-block px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-tm-secondary/10 text-tm-secondary">{s.name}</span>
+        ))}
+      </div>
+    )
+  }
+
+  // When the create form opens, default the squad picker to the coach's own
+  // squads (a one-squad coach then never has to touch it).
+  useEffect(() => {
+    if (showScheduleForm && scheduleSquads.length === 0 && mySquadKeys.length > 0) {
+      setScheduleSquads(mySquadKeys)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [showScheduleForm])
+
+  // Load each visible session's squad tags (for chips + filtering) and the
+  // caller's own squads (to default the picker and pre-filter the list).
+  useEffect(() => {
+    const ids = sessions.map((s) => s.id).filter(Boolean)
+    let cancelled = false
+    ;(async () => {
+      try {
+        const res = await fetch(`/api/record-squads?type=training&ids=${encodeURIComponent(ids.join(','))}`)
+        if (!res.ok) return
+        const data = await res.json()
+        if (cancelled) return
+        setSessionSquads(data.squads || {})
+        setMySquadKeys(data.mySquadKeys || [])
+      } catch { /* ignore — chips just won't show */ }
+    })()
+    return () => { cancelled = true }
+  }, [sessions])
 
   // Dashboard "View all" links to /training#sessions-summary. The section only
   // exists after data has loaded, so the browser's own anchor jump misses it —
@@ -1125,13 +1185,17 @@ export default function TrainingPage() {
         alert('Finish time must be later than start time')
         return
       }
+      if (scheduleSquads.length === 0) {
+        alert('Pick at least one squad this session is for')
+        return
+      }
 
       // Create through the server API so coach, assistant coach, and manager
       // accounts all use the same validated flow without client-side RLS issues.
       const createResponse = await fetch('/api/training/sessions', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(scheduleForm),
+        body: JSON.stringify({ ...scheduleForm, squads: scheduleSquads }),
       })
       const createResult = await createResponse.json()
       if (!createResponse.ok) {
@@ -1194,6 +1258,7 @@ export default function TrainingPage() {
       }
 
       setScheduleForm({ session_date: '', session_time: '', session_end_time: '', location: '', description: '' })
+      setScheduleSquads([])
       setShowScheduleForm(false)
       await loadData()
       alert('Training session created successfully! All users have been notified.')
@@ -2728,10 +2793,17 @@ export default function TrainingPage() {
                     className="w-full px-4 py-2 border-2 border-tm-border rounded-lg focus:ring-2 focus:ring-primary focus:border-primary transition-all"
                   />
                 </div>
+                <div>
+                  <SquadMultiPicker
+                    value={scheduleSquads}
+                    onChange={setScheduleSquads}
+                    hint="Which squad(s) is this session for? Pick several only if they train together."
+                  />
+                </div>
                 <div className="flex gap-3 pt-4">
                   <button
                     onClick={handleCreateSchedule}
-                    disabled={savingSchedule || !scheduleForm.session_date || !scheduleForm.session_time || !scheduleForm.session_end_time || scheduleForm.session_end_time <= scheduleForm.session_time}
+                    disabled={savingSchedule || scheduleSquads.length === 0 || !scheduleForm.session_date || !scheduleForm.session_time || !scheduleForm.session_end_time || scheduleForm.session_end_time <= scheduleForm.session_time}
                     className="flex-1 px-6 py-3 bg-tm-secondary text-tm-on-secondary rounded-[6px] hover:opacity-90 transition-all duration-300 font-semibold shadow-soft hover:shadow-medium disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     {savingSchedule ? 'Creating...' : 'Create Training Session'}
@@ -2759,6 +2831,20 @@ export default function TrainingPage() {
                 <div>
                   <h2 className="text-2xl font-bold text-tm-text-1 mb-2">Training Sessions Summary</h2>
                   <p className="text-tm-text-3">Overview of all training sessions with attendance and activities</p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <label className="text-xs font-medium text-tm-text-3">Squad</label>
+                  <select
+                    value={squadFilter}
+                    onChange={(e) => setSquadFilter(e.target.value)}
+                    className="text-sm bg-tm-surface-hover border border-tm-border rounded-lg px-3 py-1.5 text-tm-text-1"
+                  >
+                    <option value="all">All squads</option>
+                    {mySquadKeys.length > 0 && <option value="mine">My squads</option>}
+                    {SQUAD_DEFS.map((s) => (
+                      <option key={s.name} value={`${s.ageGroup}:${s.gender}`}>{s.name}</option>
+                    ))}
+                  </select>
                 </div>
                 {dismissedSummaryCards.size > 0 && (
                   <button
@@ -3180,7 +3266,7 @@ export default function TrainingPage() {
           <div className="bg-tm-surface rounded-card p-6 border border-tm-border shadow-soft">
             <h2 className="text-lg font-bold text-tm-text-1 mb-4">Training Session Dates</h2>
           <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-5 gap-3">
-            {sessions.map((session, index) => (
+            {sessions.filter((s) => matchesSquadFilter(s.id)).map((session, index) => (
               <div
                 key={session.id}
                 className="p-3 bg-tm-surface-hover rounded-lg text-center hover:bg-tm-surface-hover transition-colors"
@@ -3199,6 +3285,7 @@ export default function TrainingPage() {
                     {session.location}
                   </p>
                 )}
+                <SquadChips sessionId={session.id} />
               </div>
             ))}
           </div>
@@ -3212,7 +3299,7 @@ export default function TrainingPage() {
             .filter(s => {
               const d = new Date(s.date)
               d.setHours(23, 59, 59, 999)
-              return d < now && !dismissedTrainingSessions.has(s.id)
+              return d < now && !dismissedTrainingSessions.has(s.id) && matchesSquadFilter(s.id)
             })
             .slice(0, 10)
           if (pastSessions.length === 0) return null
@@ -3244,6 +3331,13 @@ export default function TrainingPage() {
                           <p className="text-base font-bold text-tm-text-1">
                             {sessionDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
                           </p>
+                          {(sessionSquads[session.id] || []).length > 0 && (
+                            <div className="flex flex-wrap gap-1 mt-1">
+                              {(sessionSquads[session.id] || []).map((s) => (
+                                <span key={`${s.ageGroup}:${s.gender}`} className="inline-block px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-tm-secondary/10 text-tm-secondary">{s.name}</span>
+                              ))}
+                            </div>
+                          )}
                         </div>
                         <div className="flex items-center gap-2">
                           {hasRecord

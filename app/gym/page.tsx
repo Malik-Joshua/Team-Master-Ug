@@ -12,6 +12,8 @@ import { downloadUploadedFile } from '@/lib/file-download'
 import { useNow } from '@/hooks/useNow'
 import { isSessionLiveNow } from '@/lib/session-live'
 import LiveNowBadge from '@/components/ui/LiveNowBadge'
+import SquadMultiPicker from '@/components/SquadMultiPicker'
+import { SQUAD_DEFS } from '@/lib/squads'
 
 interface GymStats {
   benchPressPB: number | null
@@ -175,6 +177,12 @@ export default function GymPage() {
   /* form states */
   const [createForm, setCreateForm] = useState(EMPTY_FORM)
   const [editForm, setEditForm]     = useState(EMPTY_FORM)
+  // Squad tagging (migration 069) — which squad(s) a new gym session is for,
+  // the caller's own squads, a per-session squad map, and a list filter.
+  const [createSquads, setCreateSquads] = useState<string[]>([])
+  const [mySquadKeys, setMySquadKeys] = useState<string[]>([])
+  const [sessionSquads, setSessionSquads] = useState<Record<string, { ageGroup: string; gender: string; name: string | null }[]>>({})
+  const [squadFilter, setSquadFilter] = useState<string>('all')
 
   /* async flags */
   const [saving, setSaving]     = useState(false)
@@ -277,6 +285,50 @@ export default function GymPage() {
   }, [])
 
   useEffect(() => { loadData() }, [loadData])
+
+  // Load each session's squad tags + the caller's own squads.
+  useEffect(() => {
+    const ids = schedules.map((s) => s.id).filter(Boolean)
+    let cancelled = false
+    ;(async () => {
+      try {
+        const res = await fetch(`/api/record-squads?type=gym&ids=${encodeURIComponent(ids.join(','))}`)
+        if (!res.ok) return
+        const data = await res.json()
+        if (cancelled) return
+        setSessionSquads(data.squads || {})
+        setMySquadKeys(data.mySquadKeys || [])
+      } catch { /* ignore */ }
+    })()
+    return () => { cancelled = true }
+  }, [schedules])
+
+  // Default the create picker to the coach's own squads when the modal opens.
+  useEffect(() => {
+    if (showCreate && createSquads.length === 0 && mySquadKeys.length > 0) setCreateSquads(mySquadKeys)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [showCreate])
+
+  const matchesSquadFilter = (id: string) => {
+    if (squadFilter === 'all') return true
+    const list = sessionSquads[id] || []
+    if (list.length === 0) return false
+    const keys = list.map((s) => `${s.ageGroup}:${s.gender}`)
+    if (squadFilter === 'mine') return keys.some((k) => mySquadKeys.includes(k))
+    return keys.includes(squadFilter)
+  }
+
+  const SquadChips = ({ id }: { id: string }) => {
+    const list = sessionSquads[id] || []
+    if (list.length === 0) return null
+    return (
+      <div className="flex flex-wrap gap-1 mt-1">
+        {list.map((s) => (
+          <span key={`${s.ageGroup}:${s.gender}`} className="inline-block px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-tm-secondary/10 text-tm-secondary">{s.name}</span>
+        ))}
+      </div>
+    )
+  }
 
   const dismissSession = (id: string) => {
     setDismissedSessions(prev => {
@@ -399,17 +451,19 @@ export default function GymPage() {
 
   /* ── handlers ── */
   const handleCreate = async () => {
+    if (createSquads.length === 0) { alert('Pick at least one squad this session is for'); return }
     setSaving(true)
     try {
       const res = await fetch('/api/gym-schedules', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(createForm),
+        body: JSON.stringify({ ...createForm, squads: createSquads }),
       })
       if (!res.ok) throw new Error((await res.json()).error || 'Failed to create')
       const json = await res.json()
       setShowCreate(false)
       setCreateForm(EMPTY_FORM)
+      setCreateSquads([])
       await loadData()
       // Prompt to add metrics immediately after creation
       setNewlyCreatedSession(json.schedule)
@@ -625,7 +679,7 @@ export default function GymPage() {
     return d < now
   }
 
-  const upcoming = schedules.filter(s => !isExpired(s))
+  const upcoming = schedules.filter(s => !isExpired(s) && matchesSquadFilter(s.id))
   const pastSessions = schedules
     .filter(s => isExpired(s) && !dismissedSessions.has(s.id))
     .slice(0, 10)
@@ -738,7 +792,17 @@ export default function GymPage() {
 
         {/* Upcoming sessions */}
         <div>
-          <h2 className="mb-3 text-sm font-medium text-tm-text-1">Upcoming gym sessions</h2>
+          <div className="mb-3 flex items-center justify-between gap-2">
+            <h2 className="text-sm font-medium text-tm-text-1">Upcoming gym sessions</h2>
+            <div className="flex items-center gap-2">
+              <label className="text-xs font-medium text-tm-text-3">Squad</label>
+              <select value={squadFilter} onChange={(e) => setSquadFilter(e.target.value)} className="text-sm bg-tm-surface-hover border border-tm-border rounded-lg px-3 py-1.5 text-tm-text-1">
+                <option value="all">All squads</option>
+                {mySquadKeys.length > 0 && <option value="mine">My squads</option>}
+                {SQUAD_DEFS.map((s) => (<option key={s.name} value={`${s.ageGroup}:${s.gender}`}>{s.name}</option>))}
+              </select>
+            </div>
+          </div>
           {upcoming.length === 0 ? (
             <Card className="p-12 text-center">
               <Dumbbell className="mx-auto mb-4 h-16 w-16 text-tm-text-3" />
@@ -781,6 +845,7 @@ export default function GymPage() {
                         <span className="rounded bg-[#E05757]/10 px-2 py-1 text-xs font-medium text-[#E05757]">
                           Gym session
                         </span>
+                        <SquadChips id={schedule.id} />
                       </div>
                       {(schedule.schedule_time || schedule.location) && (
                         <div className="space-y-1.5">
@@ -1198,19 +1263,22 @@ export default function GymPage() {
         <ModalShell
           title="New gym session"
           icon={Dumbbell}
-          onClose={() => { setShowCreate(false); setCreateForm(EMPTY_FORM) }}
+          onClose={() => { setShowCreate(false); setCreateForm(EMPTY_FORM); setCreateSquads([]) }}
           footer={
             <>
-              <Button variant="outline" onClick={() => { setShowCreate(false); setCreateForm(EMPTY_FORM) }} disabled={saving}>
+              <Button variant="outline" onClick={() => { setShowCreate(false); setCreateForm(EMPTY_FORM); setCreateSquads([]) }} disabled={saving}>
                 Cancel
               </Button>
-              <Button icon={Save} onClick={handleCreate} disabled={saving || !createForm.schedule_date || !createForm.description || (!!createForm.schedule_time && !!createForm.schedule_end_time && createForm.schedule_end_time <= createForm.schedule_time)}>
+              <Button icon={Save} onClick={handleCreate} disabled={saving || createSquads.length === 0 || !createForm.schedule_date || !createForm.description || (!!createForm.schedule_time && !!createForm.schedule_end_time && createForm.schedule_end_time <= createForm.schedule_time)}>
                 {saving ? 'Saving…' : 'Create session'}
               </Button>
             </>
           }
         >
           <SessionFormFields form={createForm} onFieldChange={(field, value) => setCreateForm(prev => ({ ...prev, [field]: value }))} />
+          <div className="px-5 pb-5">
+            <SquadMultiPicker value={createSquads} onChange={setCreateSquads} hint="Which squad(s) is this session for? Pick several only if they train together." />
+          </div>
         </ModalShell>
       )}
 

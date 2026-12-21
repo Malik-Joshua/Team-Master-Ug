@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { createClient as createServiceClient } from '@supabase/supabase-js'
+import { setRecordSquads } from '@/lib/recordSquads'
 
 export const dynamic = 'force-dynamic'
 
@@ -173,6 +174,16 @@ export async function POST(request: NextRequest) {
       )
     }
 
+    // Tag the session with the squad(s) it concerns (non-fatal).
+    let squadWarning: string | undefined
+    try {
+      const res = await setRecordSquads(supabaseAdmin, 'gym', newSchedule.id, body.squads)
+      if ((res as any).migrationRequired) squadWarning = 'Session saved, but squads were not tagged — run migration 069_record_squads.sql.'
+    } catch (e: any) {
+      console.error('[gym-schedules] squad tag failed:', e)
+      squadWarning = 'Session saved, but its squad tags could not be set.'
+    }
+
     // Create notifications for players, data managers, and admins about the new gym schedule
     try {
       const { data: allUsers } = await supabaseAdmin
@@ -205,7 +216,8 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({
       success: true,
-      schedule: newSchedule
+      schedule: newSchedule,
+      squadWarning,
     })
   } catch (error: any) {
     console.error('Create gym schedule API error:', error)

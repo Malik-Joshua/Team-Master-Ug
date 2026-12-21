@@ -14,6 +14,8 @@ import { useNow } from '@/hooks/useNow'
 import { isMatchDayToday } from '@/lib/session-live'
 import LiveNowBadge from '@/components/ui/LiveNowBadge'
 import * as XLSX from 'xlsx'
+import SquadMultiPicker from '@/components/SquadMultiPicker'
+import { SQUAD_DEFS } from '@/lib/squads'
 
 // Rugby position metadata used to group the squad roster by playing position.
 // Forwards (1-8) are listed before backs (9-15); legacy values are included so
@@ -158,6 +160,12 @@ export default function FixturesPage() {
   // and search by opponent — acting as a history filter for selected squads.
   const [squadFilter, setSquadFilter] = useState<'all' | 'selected' | 'pending'>('all')
   const [fixtureSearch, setFixtureSearch] = useState('')
+  // Record-squad tagging (migration 069): which squad(s) a new fixture is for,
+  // the caller's own squads, a per-match squad map, and a squad filter.
+  const [createSquads, setCreateSquads] = useState<string[]>([])
+  const [mySquadKeys, setMySquadKeys] = useState<string[]>([])
+  const [matchSquads, setMatchSquads] = useState<Record<string, { ageGroup: string; gender: string; name: string | null }[]>>({})
+  const [recordSquadFilter, setRecordSquadFilter] = useState<string>('all')
   const [fixtureForm, setFixtureForm] = useState({
     match_date: '',
     opponent: '',
@@ -543,6 +551,39 @@ export default function FixturesPage() {
   useEffect(() => {
     loadData()
   }, [loadData])
+
+  // Load each fixture's squad tags + the caller's own squads.
+  useEffect(() => {
+    const ids = matches.map((m) => m.id).filter(Boolean)
+    let cancelled = false
+    ;(async () => {
+      try {
+        const res = await fetch(`/api/record-squads?type=match&ids=${encodeURIComponent(ids.join(','))}`)
+        if (!res.ok) return
+        const data = await res.json()
+        if (cancelled) return
+        setMatchSquads(data.squads || {})
+        setMySquadKeys(data.mySquadKeys || [])
+      } catch { /* ignore */ }
+    })()
+    return () => { cancelled = true }
+  }, [matches])
+
+  // Default the create picker to the coach's own squads when the form opens.
+  useEffect(() => {
+    if (showCreateFixtureForm && createSquads.length === 0 && mySquadKeys.length > 0) setCreateSquads(mySquadKeys)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [showCreateFixtureForm])
+
+  const matchesRecordSquadFilter = (id: string) => {
+    if (recordSquadFilter === 'all') return true
+    const list = matchSquads[id] || []
+    if (list.length === 0) return false
+    const keys = list.map((s) => `${s.ageGroup}:${s.gender}`)
+    if (recordSquadFilter === 'mine') return keys.some((k) => mySquadKeys.includes(k))
+    return keys.includes(recordSquadFilter)
+  }
+
 
   // Load per-player selection stats (attendance %, caps) once. Fails soft:
   // on any error the map stays empty and cards show "no data yet".
@@ -1030,6 +1071,10 @@ export default function FixturesPage() {
       alert('Squad size must be a positive number')
       return
     }
+    if (createSquads.length === 0) {
+      alert('Pick which squad this fixture is for')
+      return
+    }
 
     setCreatingFixture(true)
     try {
@@ -1054,6 +1099,7 @@ export default function FixturesPage() {
           team_manager_id: fixtureForm.team_manager_id || null,
           coach_id: fixtureForm.coach_id || null,
           asst_coach_id: fixtureForm.asst_coach_id || null,
+          squads: createSquads,
         }),
       })
 
@@ -1065,6 +1111,7 @@ export default function FixturesPage() {
 
       alert('Fixture created successfully! The coach can now select the team for this fixture.')
       setShowCreateFixtureForm(false)
+      setCreateSquads([])
       setFixtureForm({
         match_date: '',
         opponent: '',
@@ -2848,7 +2895,7 @@ export default function FixturesPage() {
         squadFilter === 'all' ||
         (squadFilter === 'selected' && hasSquad) ||
         (squadFilter === 'pending' && !hasSquad)
-      return matchesSearch && matchesStatus
+      return matchesSearch && matchesStatus && matchesRecordSquadFilter(match.id)
     })
     const isFiltering = squadFilter !== 'all' || searchTerm.length > 0
     // How many the current manager has hidden — surfaced above the list so
@@ -2990,11 +3037,21 @@ export default function FixturesPage() {
               </div>
             ) : (
               <div className="space-y-4">
-                {isFiltering && (
-                  <p className="text-xs text-tm-text-3">
-                    Showing {filteredMatches.length} of {matches.length} fixture{matches.length === 1 ? '' : 's'}
-                  </p>
-                )}
+                <div className="flex items-center justify-between gap-2">
+                  {isFiltering ? (
+                    <p className="text-xs text-tm-text-3">
+                      Showing {filteredMatches.length} of {matches.length} fixture{matches.length === 1 ? '' : 's'}
+                    </p>
+                  ) : <span />}
+                  <div className="flex items-center gap-2">
+                    <label className="text-xs font-medium text-tm-text-3">Squad</label>
+                    <select value={recordSquadFilter} onChange={(e) => setRecordSquadFilter(e.target.value)} className="text-sm bg-tm-surface-hover border border-tm-border rounded-lg px-3 py-1.5 text-tm-text-1">
+                      <option value="all">All squads</option>
+                      {mySquadKeys.length > 0 && <option value="mine">My squads</option>}
+                      {SQUAD_DEFS.map((s) => (<option key={s.name} value={`${s.ageGroup}:${s.gender}`}>{s.name}</option>))}
+                    </select>
+                  </div>
+                </div>
                 {filteredMatches.map((match) => {
                   const isUpcoming = !isActivityPast(match.match_date, null) && match.status !== 'played'
                   const isPlayed = !isUpcoming
@@ -3021,6 +3078,9 @@ export default function FixturesPage() {
                             <span className="px-3 py-1 bg-primary/10 text-primary rounded-full text-xs font-semibold capitalize">
                               {match.tournament_type.replace('_', ' ')}
                             </span>
+                            {(matchSquads[match.id] || []).map((s) => (
+                              <span key={`${s.ageGroup}:${s.gender}`} className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-tm-secondary/10 text-tm-secondary">{s.name}</span>
+                            ))}
                             <span className={`px-3 py-1 rounded-full text-xs font-semibold ${
                               isUpcoming
                                 ? 'bg-success/15 text-success'
@@ -3379,6 +3439,15 @@ export default function FixturesPage() {
                     />
                   </div>
 
+                  <div>
+                    <SquadMultiPicker
+                      value={createSquads}
+                      onChange={setCreateSquads}
+                      label="Squad(s) for this fixture"
+                      hint="Which squad plays this fixture? Pick more than one only for a combined fixture."
+                    />
+                  </div>
+
                   {/* Staff Assignment Section */}
                   <div className="border-t-2 border-primary/30 pt-6 mt-6 bg-tm-surface-hover rounded-lg p-4">
                     <h3 className="text-xl font-bold text-tm-text-1 mb-4 flex items-center gap-2">
@@ -3460,7 +3529,7 @@ export default function FixturesPage() {
                   <div className="flex gap-3 pt-4 border-t border-tm-border">
                     <button
                       onClick={handleCreateFixture}
-                      disabled={creatingFixture}
+                      disabled={creatingFixture || (fixtureForm.tournament_type !== 'sevens' && createSquads.length === 0)}
                       className="flex-1 px-6 py-3 bg-tm-secondary text-tm-on-secondary rounded-[6px] hover:opacity-90 transition-all duration-300 font-semibold shadow-soft hover:shadow-medium disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center justify-center"
                     >
                       <Save className="w-5 h-5 mr-2" />

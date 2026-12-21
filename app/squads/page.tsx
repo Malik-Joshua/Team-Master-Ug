@@ -127,6 +127,16 @@ export default function SquadsPage() {
     } catch (e: any) { setError(e.message) } finally { setBusy(null) }
   }
 
+  const dismiss = async (id: string) => {
+    setBusy(id); setError(null)
+    try {
+      const res = await fetch(`/api/squad-moves/${id}`, { method: 'DELETE' })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || 'Failed to dismiss request')
+      await load()
+    } catch (e: any) { setError(e.message) } finally { setBusy(null) }
+  }
+
   const submitMove = async () => {
     if (!moveFor || !moveTarget) return
     const [to_age_group, to_gender] = moveTarget.split(':')
@@ -382,6 +392,14 @@ export default function SquadsPage() {
                         disabled={busy === r.id}
                         className="text-xs text-tm-text-3 underline decoration-dotted hover:text-tm-text-1 flex-shrink-0 disabled:opacity-50"
                       >Cancel</button>
+                    )}
+                    {r.status !== 'pending' && (
+                      <button
+                        onClick={() => dismiss(r.id)}
+                        disabled={busy === r.id}
+                        title="Dismiss"
+                        className="p-1 rounded-full text-tm-text-3 hover:bg-[#E05757]/15 hover:text-[#E05757] transition-colors flex-shrink-0 disabled:opacity-50"
+                      ><X className="w-3.5 h-3.5" /></button>
                     )}
                   </div>
                 )

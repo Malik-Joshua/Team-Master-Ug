@@ -8,6 +8,7 @@ import { db } from '@/lib/db-helpers'
 export const dynamic = 'force-dynamic'
 
 const COACH_ROLES = ['coach', 'asst_coach']
+const MANAGER_ROLES = ['admin', 'data_admin']
 
 function admin() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL
@@ -100,6 +101,43 @@ export async function PATCH(request: NextRequest, { params }: { params: { id: st
     return NextResponse.json({ success: true, status: newStatus })
   } catch (e: any) {
     console.error('[squad-moves PATCH]', e)
+    return NextResponse.json({ error: e.message || 'Internal server error' }, { status: 500 })
+  }
+}
+
+// DELETE — dismiss (remove) a FINISHED request so it stops cluttering the list.
+//  The requester can dismiss their own; a manager can dismiss any. A still-
+//  pending request must be cancelled first (so the other side is notified).
+export async function DELETE(request: NextRequest, { params }: { params: { id: string } }) {
+  try {
+    const supabase = await createClient()
+    const { data: { user: authUser }, error: authError } = await supabase.auth.getUser()
+    if (authError || !authUser) return NextResponse.json({ error: 'Authentication required' }, { status: 401 })
+    const { data: profile } = await supabase.from('user_profiles').select('role').eq('user_id', authUser.id).single()
+    if (!profile) return NextResponse.json({ error: 'Profile not found' }, { status: 403 })
+
+    const supabaseAdmin = admin()
+    const { data: req, error: reqErr } = await supabaseAdmin
+      .from('squad_move_requests')
+      .select('requested_by, status')
+      .eq('id', params.id)
+      .single()
+    if (reqErr || !req) return NextResponse.json({ error: 'Request not found' }, { status: 404 })
+
+    if (req.status === 'pending') {
+      return NextResponse.json({ error: 'Cancel this request before dismissing it.' }, { status: 409 })
+    }
+
+    const isManager = MANAGER_ROLES.includes(profile.role)
+    if (!isManager && req.requested_by !== authUser.id) {
+      return NextResponse.json({ error: 'You can only dismiss your own requests.' }, { status: 403 })
+    }
+
+    const { error: delErr } = await supabaseAdmin.from('squad_move_requests').delete().eq('id', params.id)
+    if (delErr) throw delErr
+    return NextResponse.json({ success: true })
+  } catch (e: any) {
+    console.error('[squad-moves DELETE]', e)
     return NextResponse.json({ error: e.message || 'Internal server error' }, { status: 500 })
   }
 }

@@ -102,6 +102,17 @@ export function getSeasonWindow(seasonStartMonth: string | null | undefined, yea
   return { year, start, end, label }
 }
 
+/**
+ * Compact "year-span" label for a season identified by its start year, e.g.
+ * 2023 → "2023/24" for a split-year season, or "2023" when the season is a
+ * plain calendar year (January start). Used for legacy-data season selectors.
+ */
+export function seasonSpanLabel(seasonStartMonth: string | null | undefined, year: number): string {
+  const m = startMonthIndex(seasonStartMonth)
+  if (m === 0) return `${year}`
+  return `${year}/${String((year + 1) % 100).padStart(2, '0')}`
+}
+
 /** The start year of the season containing `date` (an ISO "YYYY-MM-DD"). */
 export function seasonYearOfDate(seasonStartMonth: string | null | undefined, date: string): number {
   const m = startMonthIndex(seasonStartMonth)

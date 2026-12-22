@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { createClient as createServiceClient } from '@supabase/supabase-js'
+import { getLegacyPlayerTotals } from '@/lib/legacyStats'
 
 export const dynamic = 'force-dynamic'
 
@@ -62,10 +63,6 @@ export async function GET(_request: NextRequest) {
       s.sessions += 1
       if (String(row.attendance_status).toUpperCase() === 'P') s.present += 1
     }
-    for (const id of Object.keys(stats)) {
-      const s = stats[id]
-      s.attendanceRate = s.sessions > 0 ? Math.round((s.present / s.sessions) * 100) : null
-    }
 
     // --- Match stats → caps (distinct matches a player has stats for) ---
     const { data: matchStats } = await supabaseAdmin
@@ -80,6 +77,23 @@ export async function GET(_request: NextRequest) {
     }
     for (const [id, set] of Object.entries(capsSets)) {
       ensure(id).caps = set.size
+    }
+
+    // --- Legacy baselines: add pre-TeamMaster caps + attendance so a player's
+    // numbers reflect their real history, not just post-adoption data. No-op
+    // until migration 070 is run / data is entered.
+    const legacy = await getLegacyPlayerTotals(supabaseAdmin)
+    for (const [id, lt] of Object.entries(legacy)) {
+      const s = ensure(id)
+      s.caps += lt.caps
+      s.sessions += lt.training_sessions
+      s.present += lt.training_present
+    }
+
+    // Attendance rate computed AFTER folding in legacy sessions/present.
+    for (const id of Object.keys(stats)) {
+      const s = stats[id]
+      s.attendanceRate = s.sessions > 0 ? Math.round((s.present / s.sessions) * 100) : null
     }
 
     return NextResponse.json({ stats })

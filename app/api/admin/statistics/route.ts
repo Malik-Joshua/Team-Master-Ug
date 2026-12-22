@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { createClient as createServiceClient } from '@supabase/supabase-js'
 import { getCurrentSeasonStart, getCurrentSeasonLabel } from '@/lib/season'
+import { getLegacyClubTotals, getLegacyPlayerTotals } from '@/lib/legacyStats'
 
 export const dynamic = 'force-dynamic'
 
@@ -228,6 +229,22 @@ export async function GET(request: NextRequest) {
       console.error('Error fetching top performers:', perfError)
     }
 
+    // --- Fold in legacy (pre-TeamMaster) history so the club's all-time
+    // numbers reflect its true record. Club-level tries/record come from the
+    // club baseline; club-wide tackles from the sum of player baselines.
+    // No-op until migration 070 is run / data is entered.
+    const legacyClub = await getLegacyClubTotals(supabaseAdmin)
+    const legacyPlayers = await getLegacyPlayerTotals(supabaseAdmin)
+    const legacyTackles = Object.values(legacyPlayers).reduce((sum, t) => sum + t.tackles_made, 0)
+
+    const combinedMatches = (totalMatchesCount || 0) + legacyClub.played
+    const combinedTries = totalTries + legacyClub.tries_for
+    const combinedTackles = totalTackles + legacyTackles
+    const legacyDecided = legacyClub.won + legacyClub.drawn + legacyClub.lost
+    const combinedWins = wins + legacyClub.won
+    const combinedDecided = totalPlayed + legacyDecided
+    const combinedWinRate = combinedDecided > 0 ? Math.round((combinedWins / combinedDecided) * 100) : 0
+
     return NextResponse.json({
       totalUsers: totalUsersCount || 0,
       totalPlayers: totalPlayersCount || 0,
@@ -238,12 +255,12 @@ export async function GET(request: NextRequest) {
       totalRevenue: Math.round(totalRevenue),
       totalExpenses: Math.round(totalExpenses),
       inventoryItems: inventoryCount || 0,
-      totalMatches: totalMatchesCount || 0,
+      totalMatches: combinedMatches,
       totalTrainingSessions: totalTrainingSessionsCount || 0,
-      totalTries,
-      totalTackles,
+      totalTries: combinedTries,
+      totalTackles: combinedTackles,
       avgMinutes,
-      winRate,
+      winRate: combinedWinRate,
       topPerformers,
       seasonLabel,
     })

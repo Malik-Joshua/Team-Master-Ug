@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState, useCallback, useRef } from 'react'
+import { toast } from '@/lib/toast'
 import Layout from '@/components/Layout'
 import { MessageSquare, Send, User, Mail, Clock, X, Trash2, Reply, RotateCcw, MessagesSquare } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
@@ -708,7 +709,7 @@ export default function MessagesPage() {
       if (!response.ok) {
         const errorData = await response.json()
         console.error('Error deleting message:', errorData.error || response.statusText)
-        alert(`Error deleting message: ${errorData.error || response.statusText}`)
+        toast(`Error deleting message: ${errorData.error || response.statusText}`)
         return
       }
 
@@ -727,7 +728,7 @@ export default function MessagesPage() {
       }
     } catch (error) {
       console.error('Error deleting message:', error)
-      alert('Error deleting message. Please try again.')
+      toast('Error deleting message. Please try again.')
     }
   }
 
@@ -763,7 +764,7 @@ export default function MessagesPage() {
       setSelectedMessage(null)
     } catch (error) {
       console.error('Error deleting conversation:', error)
-      alert('Could not delete the whole conversation. Please try again.')
+      toast('Could not delete the whole conversation. Please try again.')
     } finally {
       setDeletingConversation(false)
     }
@@ -777,7 +778,7 @@ export default function MessagesPage() {
         ? composeData.selectedRoles.length > 0
         : !!composeData.recipientId
     if (!hasRecipient || !composeData.message.trim()) {
-      alert('Please choose a recipient and type a message.')
+      toast('Please choose a recipient and type a message.')
       return
     }
     setShowCompose(false)
@@ -811,19 +812,19 @@ export default function MessagesPage() {
       const { data: { user: authUser } } = await supabase.auth.getUser()
 
       if (!authUser) {
-        alert('Please log in to send messages')
+        toast('Please log in to send messages')
         return
       }
 
       if (!composeData.subject || !composeData.message) {
-        alert('Please fill in subject and message')
+        toast('Please fill in subject and message')
         return
       }
 
       // Validate recipient based on communication rules before sending
       const validateRecipient = (recipientId: string, recipientRole: UserRole): boolean => {
         if (!canSendMessage(user.role as UserRole, recipientRole)) {
-          alert(`You cannot send messages to ${getRoleDisplayName(recipientRole)}. Please check the communication hierarchy.`)
+          toast(`You cannot send messages to ${getRoleDisplayName(recipientRole)}. Please check the communication hierarchy.`)
           return false
         }
         return true
@@ -838,7 +839,7 @@ export default function MessagesPage() {
             : (composeData.recipient ? [composeData.recipient] : [])
 
           if (rolesToSend.length === 0) {
-            alert('Please select at least one recipient role')
+            toast('Please select at least one recipient role')
             return
           }
 
@@ -925,7 +926,7 @@ export default function MessagesPage() {
                 console.error('Error creating sent message:', sentError)
               }
 
-              alert(`Message sent successfully to ${recipients.length} recipient(s) (${roleNames})!`)
+              toast(`Message sent successfully to ${recipients.length} recipient(s) (${roleNames})!`)
               setComposeData({ recipientType: 'role', recipient: '', recipientId: '', selectedRoles: [], subject: '', message: '' })
               setShowCompose(false)
               
@@ -942,18 +943,18 @@ export default function MessagesPage() {
               return
             } else {
               const roleNames = rolesToSend.map(r => r === 'data_admin' ? 'team managers' : r.replace('_', ' ')).join(', ')
-              alert(`No recipients found for selected roles: ${roleNames}`)
+              toast(`No recipients found for selected roles: ${roleNames}`)
               return
             }
           } catch (fetchError: any) {
             console.error('Error fetching recipients:', fetchError)
-            alert(`Error fetching recipients: ${fetchError.message || 'Unknown error'}`)
+            toast(`Error fetching recipients: ${fetchError.message || 'Unknown error'}`)
             return
           }
         } else {
           // Send to individual recipient
           if (!composeData.recipientId) {
-            alert('Please select a recipient')
+            toast('Please select a recipient')
             return
           }
 
@@ -974,13 +975,13 @@ export default function MessagesPage() {
           console.log('Available recipients:', allRecipients.length, allRecipients.map(r => ({ id: r.user_id, name: r.name, role: r.role })))
 
           if (!recipientProfile) {
-            alert('Recipient not found. Please refresh the page and try again.')
+            toast('Recipient not found. Please refresh the page and try again.')
             return
           }
 
           // Validate communication rules
           if (!canSendMessage(user.role as UserRole, recipientProfile.role as UserRole)) {
-            alert(`You cannot send messages to ${getRoleDisplayName(recipientProfile.role as UserRole)}. Please check the communication hierarchy.`)
+            toast(`You cannot send messages to ${getRoleDisplayName(recipientProfile.role as UserRole)}. Please check the communication hierarchy.`)
             return
           }
 
@@ -1039,7 +1040,7 @@ export default function MessagesPage() {
           }
 
           setMessages([formattedMessage, ...messages])
-          alert('Message sent successfully!')
+          toast('Message sent successfully!')
         }
       } else if (user?.role === 'coach' || user?.role === 'asst_coach') {
         // Coach (or Assistant Coach) can send to players or admins
@@ -1141,7 +1142,7 @@ export default function MessagesPage() {
                 console.error('Error creating sent message:', sentError)
               }
               
-              alert(`Message sent successfully to ${recipients.length} ${roleName.toLowerCase()}!`)
+              toast(`Message sent successfully to ${recipients.length} ${roleName.toLowerCase()}!`)
               setComposeData({ recipientType: 'role', recipient: '', recipientId: '', selectedRoles: [], subject: '', message: '' })
               setShowCompose(false)
               
@@ -1158,12 +1159,12 @@ export default function MessagesPage() {
               return
             } else {
               const roleName = recipientRole === 'player' ? 'players' : recipientRole === 'physio' ? 'physiotherapists' : 'administrators'
-              alert(`No ${roleName} found`)
+              toast(`No ${roleName} found`)
               return
             }
           } catch (fetchError: any) {
             console.error('Error fetching recipients:', fetchError)
-            alert(`Error fetching recipients: ${fetchError.message || 'Unknown error'}`)
+            toast(`Error fetching recipients: ${fetchError.message || 'Unknown error'}`)
             return
           }
         } else {
@@ -1253,7 +1254,7 @@ export default function MessagesPage() {
           setMessages([formattedMessage, ...messages])
           setComposeData({ recipientType: 'role', recipient: '', recipientId: '', selectedRoles: [], subject: '', message: '' })
           setShowCompose(false)
-          alert('Message sent successfully!')
+          toast('Message sent successfully!')
           
           // Reload messages to ensure sync
           try {
@@ -1269,7 +1270,7 @@ export default function MessagesPage() {
       } else if (user?.role === 'finance_admin') {
         // Finance admin can only send to general admin
         if (!composeData.recipientId) {
-          alert('Please select a general admin recipient')
+          toast('Please select a general admin recipient')
           return
         }
 
@@ -1277,7 +1278,7 @@ export default function MessagesPage() {
         const isValidAdmin = admins.some(a => a.user_id === composeData.recipientId && a.role === 'admin')
         
         if (!isValidAdmin) {
-          alert('You can only send messages to general administrators. Please select a general admin from the dropdown.')
+          toast('You can only send messages to general administrators. Please select a general admin from the dropdown.')
           return
         }
 
@@ -1343,7 +1344,7 @@ export default function MessagesPage() {
         setMessages([formattedMessage, ...messages])
         setComposeData({ recipientType: 'role', recipient: '', recipientId: '', selectedRoles: [], subject: '', message: '' })
         setShowCompose(false)
-        alert('Message sent successfully!')
+        toast('Message sent successfully!')
         
         // Reload messages to ensure sync
         try {
@@ -1376,7 +1377,7 @@ export default function MessagesPage() {
         }
 
         if (!composeData.recipientId) {
-          alert('Please select a recipient')
+          toast('Please select a recipient')
           return
         }
 
@@ -1397,13 +1398,13 @@ export default function MessagesPage() {
         console.log('Available recipients:', allRecipients.length, allRecipients.map(r => ({ id: r.user_id, name: r.name, role: r.role })))
 
         if (!recipientProfile) {
-          alert('Recipient not found. Please refresh the page and try again.')
+          toast('Recipient not found. Please refresh the page and try again.')
           return
         }
 
         // Validate communication rules using effective role (club_captain if player has linked account)
         if (!canSendMessage(effectiveRole, recipientProfile.role as UserRole)) {
-          alert(`You cannot send messages to ${getRoleDisplayName(recipientProfile.role as UserRole)}. Please check the communication hierarchy.`)
+          toast(`You cannot send messages to ${getRoleDisplayName(recipientProfile.role as UserRole)}. Please check the communication hierarchy.`)
           return
         }
 
@@ -1464,7 +1465,7 @@ export default function MessagesPage() {
         setMessages([formattedMessage, ...messages])
         setComposeData({ recipientType: 'role', recipient: '', recipientId: '', selectedRoles: [], subject: '', message: '' })
         setShowCompose(false)
-        alert('Message sent successfully!')
+        toast('Message sent successfully!')
         
         // Reload messages to ensure sync
         try {
@@ -1481,7 +1482,7 @@ export default function MessagesPage() {
         // Physio can only send to individual recipients (injured players, admins, coaches)
         // Cannot send to "all players" or role groups
         if (!composeData.recipientId) {
-          alert('Please select a recipient. You can only message players with recorded injuries, administrators, or coaches.')
+          toast('Please select a recipient. You can only message players with recorded injuries, administrators, or coaches.')
           return
         }
 
@@ -1491,7 +1492,7 @@ export default function MessagesPage() {
         const isValidCoach = coaches.some(c => c.user_id === composeData.recipientId)
 
         if (!isValidPlayer && !isValidAdmin && !isValidCoach) {
-          alert('Invalid recipient selected. Please select a player with injuries, administrator, or coach from the dropdown.')
+          toast('Invalid recipient selected. Please select a player with injuries, administrator, or coach from the dropdown.')
           return
         }
 
@@ -1566,7 +1567,7 @@ export default function MessagesPage() {
         setMessages([formattedMessage, ...messages])
         setComposeData({ recipientType: 'individual', recipient: '', recipientId: '', selectedRoles: [], subject: '', message: '' })
         setShowCompose(false)
-        alert('Message sent successfully!')
+        toast('Message sent successfully!')
         
         // Reload messages to ensure sync
         try {
@@ -1688,7 +1689,7 @@ export default function MessagesPage() {
                 console.error('Error creating sent message:', sentError)
               }
               
-              alert(`Message sent successfully to ${recipients.length} ${roleName.toLowerCase()}!`)
+              toast(`Message sent successfully to ${recipients.length} ${roleName.toLowerCase()}!`)
               setComposeData({ recipientType: 'role', recipient: '', recipientId: '', selectedRoles: [], subject: '', message: '' })
               setShowCompose(false)
               
@@ -1707,18 +1708,18 @@ export default function MessagesPage() {
               const roleName = recipientRole === 'player' ? 'players' : 
                               recipientRole === 'coach' ? 'coaches' : 
                               recipientRole === 'data_admin' ? 'team managers' : 'administrators'
-              alert(`No ${roleName} found`)
+              toast(`No ${roleName} found`)
               return
             }
           } catch (fetchError: any) {
             console.error('Error fetching recipients:', fetchError)
-            alert(`Error fetching recipients: ${fetchError.message || 'Unknown error'}`)
+            toast(`Error fetching recipients: ${fetchError.message || 'Unknown error'}`)
             return
           }
         } else {
           // Send to individual recipient
           if (!recipientId) {
-            alert('Please select a recipient')
+            toast('Please select a recipient')
             return
           }
 
@@ -1739,13 +1740,13 @@ export default function MessagesPage() {
           console.log('Available recipients:', allRecipients.length, allRecipients.map(r => ({ id: r.user_id, name: r.name, role: r.role })))
 
           if (!recipientProfile) {
-            alert('Recipient not found. Please refresh the page and try again.')
+            toast('Recipient not found. Please refresh the page and try again.')
             return
           }
 
           // Validate communication rules
           if (!canSendMessage(user.role as UserRole, recipientProfile.role as UserRole)) {
-            alert(`You cannot send messages to ${getRoleDisplayName(recipientProfile.role as UserRole)}. Please check the communication hierarchy.`)
+            toast(`You cannot send messages to ${getRoleDisplayName(recipientProfile.role as UserRole)}. Please check the communication hierarchy.`)
             return
           }
           
@@ -1800,7 +1801,7 @@ export default function MessagesPage() {
           setMessages([formattedMessage, ...messages])
           setComposeData({ recipientType: 'individual', recipient: '', recipientId: '', selectedRoles: [], subject: '', message: '' })
           setShowCompose(false)
-          alert('Message sent successfully!')
+          toast('Message sent successfully!')
           
           // Reload messages
           try {
@@ -1906,7 +1907,7 @@ export default function MessagesPage() {
                   console.error('Error creating sent message:', sentError)
                 }
                 
-                alert(`Message sent successfully to ${recipients.length} ${roleName.toLowerCase()}!`)
+                toast(`Message sent successfully to ${recipients.length} ${roleName.toLowerCase()}!`)
                 setComposeData({ recipientType: 'role', recipient: '', recipientId: '', selectedRoles: [], subject: '', message: '' })
                 setShowCompose(false)
                 
@@ -1922,20 +1923,20 @@ export default function MessagesPage() {
                 }
                 return
               } else {
-                alert('No recipients found for selected role')
+                toast('No recipients found for selected role')
                 return
               }
             } catch (fetchError: any) {
               console.error('Error fetching recipients:', fetchError)
-              alert(`Error fetching recipients: ${fetchError.message || 'Unknown error'}`)
+              toast(`Error fetching recipients: ${fetchError.message || 'Unknown error'}`)
               return
             }
           } else {
-            alert('Please select a valid recipient')
+            toast('Please select a valid recipient')
             return
           }
         } else {
-          alert('Please select a recipient')
+          toast('Please select a recipient')
           return
         }
 
@@ -2019,7 +2020,7 @@ export default function MessagesPage() {
           }
 
           setMessages([formattedMessage, ...messages])
-          alert('Message sent successfully!')
+          toast('Message sent successfully!')
         }
       }
       
@@ -2029,7 +2030,7 @@ export default function MessagesPage() {
       setShowCompose(false)
     } catch (error: any) {
       console.error('Error sending message:', error)
-      alert(`Error sending message: ${error.message}`)
+      toast(`Error sending message: ${error.message}`)
     }
   }
 

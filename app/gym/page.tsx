@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState, useCallback, useRef } from 'react'
+import { toast } from '@/lib/toast'
 import Layout from '@/components/Layout'
 import ConceptStatCard from '@/components/ConceptStatCard'
 import { PageHeader, Button, Card, StatGrid } from '@/components/ui'
@@ -408,7 +409,7 @@ export default function GymPage() {
         fileName: f.file_name || 'metrics.csv',
       })
     } catch (err: any) {
-      alert(err?.message || 'Could not download this file.')
+      toast(err?.message || 'Could not download this file.')
     } finally {
       setDownloadingFileId(null)
     }
@@ -440,7 +441,7 @@ export default function GymPage() {
       if (!res.ok) throw new Error((await res.json()).error || 'Delete failed')
       setMetricFiles(prev => prev.filter((x: any) => x.id !== f.id))
     } catch (e: any) {
-      alert(`Could not delete file: ${e.message}`)
+      toast(`Could not delete file: ${e.message}`)
     } finally {
       setDeletingFileId(null)
     }
@@ -451,7 +452,7 @@ export default function GymPage() {
 
   /* ── handlers ── */
   const handleCreate = async () => {
-    if (createSquads.length === 0) { alert('Pick at least one squad this session is for'); return }
+    if (createSquads.length === 0) { toast('Pick at least one squad this session is for'); return }
     setSaving(true)
     try {
       const res = await fetch('/api/gym-schedules', {
@@ -468,7 +469,7 @@ export default function GymPage() {
       // Prompt to add metrics immediately after creation
       setNewlyCreatedSession(json.schedule)
       setShowPostCreate(true)
-    } catch (e: any) { alert(`Error: ${e.message}`) }
+    } catch (e: any) { toast(`Error: ${e.message}`) }
     finally { setSaving(false) }
   }
 
@@ -498,7 +499,7 @@ export default function GymPage() {
       setShowEdit(false)
       setSelected(null)
       await loadData()
-    } catch (e: any) { alert(`Error: ${e.message}`) }
+    } catch (e: any) { toast(`Error: ${e.message}`) }
     finally { setSaving(false) }
   }
 
@@ -511,7 +512,7 @@ export default function GymPage() {
       setShowDelete(false)
       setSelected(null)
       await loadData()
-    } catch (e: any) { alert(`Error: ${e.message}`) }
+    } catch (e: any) { toast(`Error: ${e.message}`) }
     finally { setDeleting(false) }
   }
 
@@ -647,7 +648,7 @@ export default function GymPage() {
       const msg = result.uploaded > 0
         ? `Successfully saved ${result.uploaded} of ${result.total} player metrics.${ storagePath ? ' Full file archived.' : ''}`
         : `Saved 0 metrics. ${result.errors?.length ? result.errors.join('; ') : 'Player names in the file may not match the roster.'}`
-      alert(msg)
+      toast(msg)
     } catch (e: any) {
       setUploadError(e.message)
     } finally {

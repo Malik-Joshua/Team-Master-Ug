@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState, useCallback } from 'react'
+import { toast } from '@/lib/toast'
 import Layout from '@/components/Layout'
 import StatCard from '@/components/StatCard'
 import { FileText, Filter, Calendar, BarChart3, TrendingUp, Users, Trophy, FileSpreadsheet, Trash2, X, CheckCircle } from 'lucide-react'
@@ -167,21 +168,21 @@ export default function ReportsPage() {
       const { data: { user: authUser } } = await supabase.auth.getUser()
 
       if (!authUser) {
-        alert('Please log in to generate reports')
+        toast('Please log in to generate reports')
         return
       }
 
       // Validate filters based on report type
       if (type === 'player' && !reportFilters.selectedPlayer) {
-        alert('Please select a player for the player performance report')
+        toast('Please select a player for the player performance report')
         return
       }
       if (type === 'match' && !reportFilters.selectedMatch) {
-        alert('Please select a match for the match stats report')
+        toast('Please select a match for the match stats report')
         return
       }
       if (type === 'training' && !reportFilters.selectedTrainingSession) {
-        alert('Please select a training session for the training report')
+        toast('Please select a training session for the training report')
         return
       }
       if (type === 'financial') {
@@ -276,10 +277,10 @@ export default function ReportsPage() {
         )
       }
       
-      alert('Report generated successfully! You can now download it.')
+      toast('Report generated successfully! You can now download it.')
     } catch (error: any) {
       console.error('Error generating report:', error)
-      alert(`Error generating report: ${error.message}`)
+      toast(`Error generating report: ${error.message}`)
     }
   }
 
@@ -1541,7 +1542,7 @@ export default function ReportsPage() {
       setTimeout(() => setDownloadedReport((cur) => (cur === report.id ? null : cur)), 2500)
     } catch (error: any) {
       console.error('Error downloading report:', error)
-      alert(`Error downloading report: ${error.message}`)
+      toast(`Error downloading report: ${error.message}`)
     } finally {
       setDownloadingReport(null)
     }
@@ -1596,10 +1597,10 @@ export default function ReportsPage() {
 
       // Remove from local state
       setReports((prev) => prev.filter((r) => r.id !== reportId))
-      alert('Report deleted successfully!')
+      toast('Report deleted successfully!')
     } catch (error: any) {
       console.error('Error deleting report:', error)
-      alert(`Error deleting report: ${error.message}`)
+      toast(`Error deleting report: ${error.message}`)
     }
   }
 
@@ -1622,10 +1623,10 @@ export default function ReportsPage() {
 
       // Clear local state
       setReports([])
-      alert('All reports deleted successfully!')
+      toast('All reports deleted successfully!')
     } catch (error: any) {
       console.error('Error clearing reports:', error)
-      alert(`Error clearing reports: ${error.message}`)
+      toast(`Error clearing reports: ${error.message}`)
     }
   }
 

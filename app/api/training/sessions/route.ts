@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { createClient as createServiceClient } from '@supabase/supabase-js'
-import { setRecordSquads } from '@/lib/recordSquads'
+import { setRecordSquads, parseSquadKeys } from '@/lib/recordSquads'
+import { getPlayersInSquads, getCoachesForSquad } from '@/lib/squadCoaches'
+import { squadName } from '@/lib/squads'
 
 export const dynamic = 'force-dynamic'
 
@@ -97,6 +99,44 @@ export async function POST(request: NextRequest) {
     } catch (e: any) {
       console.error('[training sessions] squad tag failed:', e)
       squadWarning = 'Session saved, but its squad tags could not be set.'
+    }
+
+    // Notify the players concerned (and the squad's coaches) — server-side with
+    // the service role, so it actually works (the client has no service key).
+    // Scoped to the tagged squad(s); falls back to all players when untagged.
+    try {
+      const squadRows = parseSquadKeys(body.squads)
+      const squadKeys = squadRows.map((s) => `${s.age_group}:${s.gender}`)
+      let recipientIds: string[] = []
+      if (squadKeys.length > 0) {
+        const playerIds = await getPlayersInSquads(supabaseAdmin, squadKeys)
+        const coachIdLists = await Promise.all(squadRows.map((s) => getCoachesForSquad(supabaseAdmin, s.age_group, s.gender)))
+        recipientIds = Array.from(new Set([...playerIds, ...coachIdLists.flat()]))
+      } else {
+        const { data: allPlayers } = await supabaseAdmin.from('user_profiles').select('user_id').eq('role', 'player')
+        recipientIds = (allPlayers || []).map((p: any) => p.user_id)
+      }
+      recipientIds = recipientIds.filter((id) => id && id !== authUser.id)
+
+      if (recipientIds.length > 0) {
+        const squadLabel = squadKeys.length > 0
+          ? squadRows.map((s) => squadName(s.age_group as any, s.gender as any)).filter(Boolean).join(', ')
+          : null
+        const when = new Date(session_date).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })
+        const rows = recipientIds.map((uid) => ({
+          user_id: uid,
+          title: 'New training session',
+          message: `A training session has been scheduled for ${when}${squadLabel ? ` (${squadLabel})` : ''}${location ? ` at ${location}` : ''}.`,
+          type: 'info',
+          action_url: '/training',
+          reference_id: newSession.id,
+          reference_type: 'training_session',
+        }))
+        const { error: notifErr } = await supabaseAdmin.from('notifications').insert(rows)
+        if (notifErr) console.error('[training sessions] notify failed:', notifErr)
+      }
+    } catch (e) {
+      console.error('[training sessions] notify error:', e)
     }
 
     return NextResponse.json({ success: true, session: newSession, squadWarning }, { status: 201 })

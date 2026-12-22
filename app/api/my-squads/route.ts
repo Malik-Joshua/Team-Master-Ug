@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { createClient as createServiceClient } from '@supabase/supabase-js'
 import { squadName } from '@/lib/squads'
+import { getPlayerEffectiveSquad } from '@/lib/squadCoaches'
 
 export const dynamic = 'force-dynamic'
 
@@ -39,7 +40,23 @@ export async function GET(request: NextRequest) {
       name: squadName(r.age_group, r.gender),
     }))
 
-    return NextResponse.json({ squads })
+    // Also resolve the caller's OWN squad (as a player) so the dashboard can
+    // show "Senior Men" / "U19 Boys" on their profile. Non-fatal.
+    let playerSquad: { age_group: string | null; gender: string | null; name: string | null } | null = null
+    try {
+      const eff = await getPlayerEffectiveSquad(supabaseAdmin, authUser.id)
+      if (eff?.ageGroup) {
+        // Prefer the full squad name ("Senior Men", "U19 Boys"); fall back to
+        // the age-group tier ("Senior", "U19") when the player's gender isn't
+        // set yet, so the badge still shows who they play for.
+        const name = squadName(eff.ageGroup as any, (eff.gender as any) ?? null) || String(eff.ageGroup)
+        playerSquad = { age_group: eff.ageGroup, gender: eff.gender ?? null, name }
+      }
+    } catch (e) {
+      console.error('[my-squads] playerSquad resolve failed:', e)
+    }
+
+    return NextResponse.json({ squads, playerSquad })
   } catch (e: any) {
     console.error('[my-squads GET]', e)
     return NextResponse.json({ error: e.message || 'Internal server error' }, { status: 500 })

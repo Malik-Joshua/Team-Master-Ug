@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
+import { toast } from '@/lib/toast'
 import Layout from '@/components/Layout'
 import { User, Mail, Phone, Shield, Camera, Save, Loader2 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
@@ -62,7 +63,7 @@ export default function ProfilePage() {
       setClub((prev: any) => ({ ...(prev || {}), age_cutoff_month: data.age_cutoff_month, age_cutoff_day: data.age_cutoff_day }))
       setEditingCutoff(false)
     } catch (err: any) {
-      alert(`Error: ${err.message}`)
+      toast(`Error: ${err.message}`)
     } finally {
       setSavingCutoff(false)
     }
@@ -87,7 +88,7 @@ export default function ProfilePage() {
       // next navigation.
       window.location.reload()
     } catch (err: any) {
-      alert(`Error: ${err.message}`)
+      toast(`Error: ${err.message}`)
       setSavingTheme(false)
     }
   }
@@ -105,7 +106,7 @@ export default function ProfilePage() {
       setClub((prev: any) => ({ ...(prev || {}), club_slogan: data.slogan }))
       setEditingSlogan(false)
     } catch (err: any) {
-      alert(`Error: ${err.message}`)
+      toast(`Error: ${err.message}`)
     } finally {
       setSavingSlogan(false)
     }
@@ -124,7 +125,7 @@ export default function ProfilePage() {
       setClub((prev: any) => ({ ...(prev || {}), club_nickname: data.club_nickname }))
       setEditingName(false)
     } catch (err: any) {
-      alert(`Error: ${err.message}`)
+      toast(`Error: ${err.message}`)
     } finally {
       setSavingName(false)
     }
@@ -145,9 +146,9 @@ export default function ProfilePage() {
       }
       const { url } = await res.json()
       setClub((prev: any) => ({ ...(prev || {}), badge_url: url }))
-      alert('Club logo updated! It will appear across the app.')
+      toast('Club logo updated! It will appear across the app.')
     } catch (err: any) {
-      alert(`Error: ${err.message}`)
+      toast(`Error: ${err.message}`)
     } finally {
       setUploadingLogo(false)
       if (logoInputRef.current) logoInputRef.current.value = ''
@@ -168,7 +169,7 @@ export default function ProfilePage() {
       const { url } = await res.json()
       setUser((prev: any) => ({ ...prev, profile_picture_url: url }))
     } catch (err: any) {
-      alert(`Error: ${err.message}`)
+      toast(`Error: ${err.message}`)
     } finally {
       setUploadingPicture(false)
       if (pictureInputRef.current) pictureInputRef.current.value = ''
@@ -274,10 +275,10 @@ export default function ProfilePage() {
       const result = await response.json()
         setEditing(false)
       setUser({ ...user, ...result.data })
-        alert('Profile updated successfully!')
+        toast('Profile updated successfully!')
     } catch (error: any) {
       console.error('Error updating profile:', error)
-        alert(`Error updating profile: ${error.message}`)
+        toast(`Error updating profile: ${error.message}`)
     }
   }
 

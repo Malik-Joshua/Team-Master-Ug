@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState, useCallback } from 'react'
+import { toast } from '@/lib/toast'
 import Layout from '@/components/Layout'
 import RefreshButton from '@/components/RefreshButton'
 import { Search, AlertTriangle, X, UserPlus, Save } from 'lucide-react'
@@ -72,17 +73,17 @@ export default function StaffPage() {
       })
       const data = await res.json()
       if (!res.ok) {
-        alert(data.error || 'Failed to add staff member')
+        toast(data.error || 'Failed to add staff member')
         return
       }
       // Mirror the Add Player UX: confirm the onboarding email went out, or
       // fall back to showing the temp password for the admin to hand over.
       const d = data.data || data
       if (d?.emailSent) {
-        alert(`${staffForm.name} added! An onboarding email with their login details has been sent to ${staffForm.email}.`)
+        toast(`${staffForm.name} added! An onboarding email with their login details has been sent to ${staffForm.email}.`)
       } else {
         const reason = d?.emailError ? ` (${d.emailError})` : ''
-        alert(
+        toast(
           `${staffForm.name} added! Could not send the onboarding email${reason}.\n\n` +
           `Share these sign-in details with them directly:\n` +
           `Email: ${staffForm.email}\nTemporary password: ${d?.tempPassword || '(unavailable)'}`
@@ -92,7 +93,7 @@ export default function StaffPage() {
       setStaffForm({ name: '', email: '', phone: '', role: 'coach' })
       await loadData()
     } catch (err: any) {
-      alert(`Error: ${err.message}`)
+      toast(`Error: ${err.message}`)
     } finally {
       setSaving(false)
     }
@@ -153,14 +154,14 @@ export default function StaffPage() {
       })
       const data = await res.json()
       if (!res.ok) {
-        alert(data.error || 'Action failed')
+        toast(data.error || 'Action failed')
       } else {
         setStaff(prev =>
           prev.map(m => m.user_id === confirm.member.user_id ? { ...m, status: data.status } : m)
         )
       }
     } catch (e) {
-      alert('An error occurred. Please try again.')
+      toast('An error occurred. Please try again.')
     } finally {
       setActioning(false)
       setConfirm(null)

@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState, useCallback, useRef } from 'react'
+import { toast } from '@/lib/toast'
 import Layout from '@/components/Layout'
 import { Calendar, Users, Save, Download, Plus, Clock, MapPin, FileText, X, Upload, Activity, ChevronDown, FileSpreadsheet, Trash2, CheckCircle2, AlertCircle, UserCheck, Search } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
@@ -957,7 +958,7 @@ export default function TrainingPage() {
       }
     } catch (err: any) {
       console.error('CSV parse error', err)
-      alert(`Could not read file: ${err.message}`)
+      toast(`Could not read file: ${err.message}`)
     } finally {
       setUploading(false)
     }
@@ -966,7 +967,7 @@ export default function TrainingPage() {
   // Apply the reviewed CSV rows to the live attendance grid and close the modal
   const applyCSVToGrid = () => {
     if (!csvSessionId) {
-      alert('Please select a session to apply the attendance to.')
+      toast('Please select a session to apply the attendance to.')
       return
     }
     const updates: Record<string, AttendanceCode> = {}
@@ -976,7 +977,7 @@ export default function TrainingPage() {
       }
     }
     if (Object.keys(updates).length === 0) {
-      alert('No matched players with a valid status were found. Check the CSV format.')
+      toast('No matched players with a valid status were found. Check the CSV format.')
       return
     }
     setAttendance(prev => ({ ...prev, ...updates }))
@@ -1030,7 +1031,7 @@ export default function TrainingPage() {
 
   const handleFileUpload = async () => {
     if (!uploadFile) {
-      alert('Please select a file to upload')
+      toast('Please select a file to upload')
       return
     }
 
@@ -1055,7 +1056,7 @@ export default function TrainingPage() {
       const { data: { user: authUser } } = await supabase.auth.getUser()
 
       if (!authUser) {
-        alert('Please log in to upload training schedule')
+        toast('Please log in to upload training schedule')
         return
       }
 
@@ -1077,7 +1078,7 @@ export default function TrainingPage() {
       }
 
       if (parsedSessions.length === 0) {
-        alert('No training sessions found in the file. Please check the file format.')
+        toast('No training sessions found in the file. Please check the file format.')
         setUploading(false)
         return
       }
@@ -1152,10 +1153,10 @@ export default function TrainingPage() {
 
       setUploadFile(null)
       setShowUploadForm(false)
-      alert(`Successfully imported ${parsedSessions.length} training session(s)!`)
+      toast(`Successfully imported ${parsedSessions.length} training session(s)!`)
     } catch (error: any) {
       console.error('Error uploading file:', error)
-      alert(`Error uploading file: ${error.message}`)
+      toast(`Error uploading file: ${error.message}`)
     } finally {
       setUploading(false)
     }
@@ -1169,24 +1170,24 @@ export default function TrainingPage() {
       const { data: { user: authUser } } = await supabase.auth.getUser()
 
       if (!authUser) {
-        alert('Please log in to create training schedule')
+        toast('Please log in to create training schedule')
         return
       }
 
       if (!scheduleForm.session_date) {
-        alert('Please select a date for the training session')
+        toast('Please select a date for the training session')
         return
       }
       if (!scheduleForm.session_time || !scheduleForm.session_end_time) {
-        alert('Please select both a start time and finish time')
+        toast('Please select both a start time and finish time')
         return
       }
       if (scheduleForm.session_end_time <= scheduleForm.session_time) {
-        alert('Finish time must be later than start time')
+        toast('Finish time must be later than start time')
         return
       }
       if (scheduleSquads.length === 0) {
-        alert('Pick at least one squad this session is for')
+        toast('Pick at least one squad this session is for')
         return
       }
 
@@ -1217,54 +1218,18 @@ export default function TrainingPage() {
         })
       } catch (e) { console.warn('Collaboration feed post failed:', e) }
 
-      // Get coach name for notification
-      const { data: coachProfile } = await supabase
-        .from('user_profiles')
-        .select('name')
-        .eq('user_id', authUser.id)
-        .single()
-
-      const coachName = coachProfile?.name || 'Coach'
-
-      // Create notifications for all users about the new training session
-      try {
-        const { db } = await import('@/lib/db-helpers')
-        
-        // Get all user IDs
-        const { data: allUsers } = await supabase
-          .from('user_profiles')
-          .select('user_id')
-        
-        if (allUsers && allUsers.length > 0) {
-          const userIds = allUsers.map((u: any) => u.user_id)
-          const sessionDate = new Date(scheduleForm.session_date).toLocaleDateString('en-US', {
-            month: 'short',
-            day: 'numeric',
-            year: 'numeric',
-          })
-          
-          await db.createNotificationForUsers(userIds, {
-            title: 'New Training Session Scheduled',
-            message: `${coachName} has scheduled a new training session on ${sessionDate} from ${formatSessionTime(scheduleForm.session_time)} to ${formatSessionTime(scheduleForm.session_end_time)}${scheduleForm.location ? ` - ${scheduleForm.location}` : ''}`,
-            type: 'info',
-            action_url: '/training',
-            reference_id: newSession.id,
-            reference_type: 'training_session',
-          })
-        }
-      } catch (notifError) {
-        console.error('Error creating notifications:', notifError)
-        // Don't fail the whole operation if notifications fail
-      }
+      // Notifications are created server-side in /api/training/sessions (the
+      // client has no service-role key, so it can't insert them) — scoped to
+      // the session's squad(s).
 
       setScheduleForm({ session_date: '', session_time: '', session_end_time: '', location: '', description: '' })
       setScheduleSquads([])
       setShowScheduleForm(false)
       await loadData()
-      alert('Training session created successfully! All users have been notified.')
+      toast('Training session created — the squad has been notified.', 'success')
     } catch (error: any) {
       console.error('Error creating schedule:', error)
-      alert(`Error creating schedule: ${error.message}`)
+      toast(`Error creating schedule: ${error.message}`)
     } finally {
       setSavingSchedule(false)
     }
@@ -1294,7 +1259,7 @@ export default function TrainingPage() {
       }
     } catch (error: any) {
       console.error('Error deleting session:', error)
-      alert(`Error deleting session: ${error.message}`)
+      toast(`Error deleting session: ${error.message}`)
     } finally {
       setDeletingSessionId(null)
     }
@@ -1303,7 +1268,7 @@ export default function TrainingPage() {
   const handleCreateGymSchedule = async () => {
     try {
       if (!gymScheduleForm.schedule_date || !gymScheduleForm.description) {
-        alert('Please fill in the required fields (date and description)')
+        toast('Please fill in the required fields (date and description)')
         return
       }
 
@@ -1327,22 +1292,22 @@ export default function TrainingPage() {
       if (!response.ok) {
         // Check if it's a table not found error
         if (result.code === 'TABLE_NOT_FOUND') {
-          alert(`Error: The gym_schedules table does not exist in your database.\n\nPlease run the migration file in your Supabase SQL Editor:\n${result.migration_file}\n\nThis will create the necessary table and permissions.`)
+          toast(`Error: The gym_schedules table does not exist in your database.\n\nPlease run the migration file in your Supabase SQL Editor:\n${result.migration_file}\n\nThis will create the necessary table and permissions.`)
         } else {
-          alert(`Error creating gym schedule: ${result.error || 'Unknown error'}`)
+          toast(`Error creating gym schedule: ${result.error || 'Unknown error'}`)
         }
         return
       }
 
       setGymScheduleForm({ schedule_date: '', schedule_time: '', location: '', description: '', exercises: '' })
       setShowGymScheduleForm(false)
-      alert('Gym schedule created successfully! Players, data managers, and admins have been notified.')
+      toast('Gym schedule created successfully! Players, data managers, and admins have been notified.')
       
       // Optionally reload the page to show the new schedule
       // window.location.reload()
     } catch (error: any) {
       console.error('Error creating gym schedule:', error)
-      alert(`Error creating gym schedule: ${error.message || 'Unknown error'}`)
+      toast(`Error creating gym schedule: ${error.message || 'Unknown error'}`)
     }
   }
 
@@ -1429,13 +1394,13 @@ export default function TrainingPage() {
       const { data: { user: authUser } } = await supabase.auth.getUser()
       
       if (!authUser) {
-        alert('Please log in to save attendance')
+        toast('Please log in to save attendance')
         return
       }
 
       // Validate session selection
       if (!selectedSessionId && (user?.role === 'coach' || user?.role === 'asst_coach' || user?.role === 'data_admin')) {
-        alert('Please select a training session to record attendance for')
+        toast('Please select a training session to record attendance for')
         return
       }
 
@@ -1448,7 +1413,7 @@ export default function TrainingPage() {
         if (session && session.id && !session.id.startsWith('session-')) {
           sessionId = session.id
         } else {
-          alert('Please select a valid training session')
+          toast('Please select a valid training session')
           return
         }
       }
@@ -1485,7 +1450,7 @@ export default function TrainingPage() {
         } => item !== null)
 
       if (attendanceRecords.length === 0) {
-        alert('Please mark attendance for at least one player')
+        toast('Please mark attendance for at least one player')
         return
       }
 
@@ -1500,7 +1465,7 @@ export default function TrainingPage() {
       
       if (invalidRecords.length > 0) {
         console.error('Found invalid records before sending:', invalidRecords)
-        alert('Error: Some attendance records have invalid status. Please try again.')
+        toast('Error: Some attendance records have invalid status. Please try again.')
         return
       }
 
@@ -1544,7 +1509,7 @@ export default function TrainingPage() {
         }
       }
 
-      alert(
+      toast(
         staffSaveFailed
           ? 'Player attendance saved. Staff attendance could not be saved — see console for details.'
           : 'Attendance saved successfully!'
@@ -1595,23 +1560,23 @@ export default function TrainingPage() {
       await loadData()
     } catch (error: any) {
       console.error('Error saving attendance:', error)
-      alert(`Error saving attendance: ${error.message}`)
+      toast(`Error saving attendance: ${error.message}`)
     }
   }
 
   // ── Direct attendance save (used when uploading from a past-session card) ─
   const saveAttendanceDirectly = async () => {
-    if (!csvSessionId) { alert('Please select a session'); return }
+    if (!csvSessionId) { toast('Please select a session'); return }
     const matchedRows = csvRows.filter(r => r.matchedPlayer && r.status)
     if (matchedRows.length === 0) {
-      alert('No matched players found. Check the CSV format and make sure player names match the roster.')
+      toast('No matched players found. Check the CSV format and make sure player names match the roster.')
       return
     }
     setSavingDirectly(true)
     try {
       const supabase = createClient()
       const { data: { user: authUser } } = await supabase.auth.getUser()
-      if (!authUser) { alert('Please log in'); return }
+      if (!authUser) { toast('Please log in'); return }
 
       const attendanceRecords = matchedRows.map(row => ({
         session_id: csvSessionId,
@@ -1666,9 +1631,9 @@ export default function TrainingPage() {
 
       resetUploadModal()
       await loadData()
-      alert(`Attendance saved! ${matchedRows.length} of ${csvRows.length} players recorded.`)
+      toast(`Attendance saved! ${matchedRows.length} of ${csvRows.length} players recorded.`)
     } catch (err: any) {
-      alert(`Error saving attendance: ${err.message}`)
+      toast(`Error saving attendance: ${err.message}`)
     } finally {
       setSavingDirectly(false)
     }
@@ -1684,7 +1649,7 @@ export default function TrainingPage() {
         fileName: f.file_name || 'attendance.csv',
       })
     } catch (err: any) {
-      alert(err?.message || 'Could not download this file.')
+      toast(err?.message || 'Could not download this file.')
     } finally {
       setDownloadingTrainingFileId(null)
     }
@@ -1715,7 +1680,7 @@ export default function TrainingPage() {
       if (!res.ok) throw new Error((await res.json()).error || 'Delete failed')
       setTrainingFiles(prev => prev.filter((x: any) => x.id !== f.id))
     } catch (e: any) {
-      alert(`Could not delete file: ${e.message}`)
+      toast(`Could not delete file: ${e.message}`)
     } finally {
       setDeletingTrainingFileId(null)
     }
@@ -1948,10 +1913,10 @@ export default function TrainingPage() {
 
       downloadBlob(blob, filename)
       setShowExportMenu(false)
-      alert(`Training attendance exported as ${format.toUpperCase()}!`)
+      toast(`Training attendance exported as ${format.toUpperCase()}!`)
     } catch (error: any) {
       console.error('Error exporting training data:', error)
-      alert(`Error exporting training data: ${error.message}`)
+      toast(`Error exporting training data: ${error.message}`)
     } finally {
       setExporting(false)
     }

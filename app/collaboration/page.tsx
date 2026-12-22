@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { toast } from '@/lib/toast'
 import Layout from '@/components/Layout'
 import RefreshButton from '@/components/RefreshButton'
 import { createClient } from '@/lib/supabase/client'
@@ -171,7 +172,7 @@ export default function CollaborationPage() {
       })
       if (!r.ok) {
         const j = await r.json().catch(() => ({}))
-        alert(j.error || 'Could not post that comment.')
+        toast(j.error || 'Could not post that comment.')
         return
       }
       setDrafts((d) => ({ ...d, [key]: '' }))

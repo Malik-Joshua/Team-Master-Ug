@@ -94,6 +94,9 @@ export default function DashboardPage() {
   const [loadingBestMetrics, setLoadingBestMetrics] = useState(false)
   const [playerFixtureSelection, setPlayerFixtureSelection] = useState<any>(null)
   const [loadingPlayerFixture, setLoadingPlayerFixture] = useState(false)
+  // The squad this player belongs to (e.g. "Senior Men", "U19 Boys") — shown on
+  // their dashboard profile for pride/identity.
+  const [playerSquad, setPlayerSquad] = useState<{ name: string | null } | null>(null)
   // The club's hype slogan, shown on the "You're Selected!" banner below.
   const [clubSlogan, setClubSlogan] = useState<string | null>(null)
   const [clubBadge, setClubBadge] = useState<string | null>(null)
@@ -586,6 +589,17 @@ export default function DashboardPage() {
     loadDashboard()
   }, [loadDashboard])
 
+  // Resolve this player's own squad for the profile chip. Harmless for other
+  // roles (the endpoint returns playerSquad: null when there's no player row).
+  useEffect(() => {
+    let active = true
+    fetch('/api/my-squads')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => { if (active && d?.playerSquad?.name) setPlayerSquad({ name: d.playerSquad.name }) })
+      .catch(() => {})
+    return () => { active = false }
+  }, [])
+
   // Load the club's slogan for the "You're Selected!" banner. Isolated from
   // the main dashboard load so a failure here never blocks anything else.
   useEffect(() => {
@@ -979,10 +993,16 @@ export default function DashboardPage() {
             <div className="flex items-center justify-between">
               <div>
                 <h2 className="text-[20px] font-medium text-tm-text-1 mb-2">Welcome back, {user.name}!</h2>
-                <div className="flex items-center space-x-2">
+                <div className="flex items-center gap-2 flex-wrap">
                   <span className="px-3 py-1 bg-success/10 text-success rounded-full text-sm font-medium">
                     {user.status || 'Active'}
                   </span>
+                  {playerSquad?.name && (
+                    <span className="px-3 py-1 rounded-full text-sm font-semibold inline-flex items-center gap-1.5 bg-tm-secondary/10 text-tm-secondary">
+                      <ShieldCheck className="w-4 h-4" />
+                      {playerSquad.name}
+                    </span>
+                  )}
                   {user.position && (
                     <span className="px-3 py-1 bg-primary/10 text-primary rounded-full text-sm font-medium capitalize">
                       {user.position.replace('_', ' ')}

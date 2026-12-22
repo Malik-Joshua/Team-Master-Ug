@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState, useCallback } from 'react'
+import { toast } from '@/lib/toast'
 import Layout from '@/components/Layout'
 import StatCard from '@/components/StatCard'
 import { DollarSign, TrendingUp, TrendingDown, Plus, Filter, Calendar, Download, FileText, Send, X, CheckCircle, XCircle, Trash2 } from 'lucide-react'
@@ -226,7 +227,7 @@ export default function FinancePage() {
 
   const handleExportTransactions = () => {
     if (filteredTransactions.length === 0) {
-      alert('No transactions to export with the current filters.')
+      toast('No transactions to export with the current filters.')
       return
     }
     const escape = (v: any) => {
@@ -252,7 +253,7 @@ export default function FinancePage() {
       const supabase = createClient()
       const { data: { user: authUser } } = await supabase.auth.getUser()
       if (!authUser) {
-        alert('Please log in to add revenue')
+        toast('Please log in to add revenue')
         return
       }
 
@@ -272,10 +273,10 @@ export default function FinancePage() {
       
       setShowRevenueModal(false)
       setRevenueForm({ type: '', amount: '', date: '', notes: '' })
-      alert('Revenue added successfully!')
+      toast('Revenue added successfully!')
     } catch (error: any) {
       console.error('Error adding revenue:', error)
-      alert(`Error adding revenue: ${error.message}`)
+      toast(`Error adding revenue: ${error.message}`)
     }
   }
 
@@ -284,7 +285,7 @@ export default function FinancePage() {
       const supabase = createClient()
       const { data: { user: authUser } } = await supabase.auth.getUser()
       if (!authUser) {
-        alert('Please log in to add expense')
+        toast('Please log in to add expense')
         return
       }
 
@@ -313,10 +314,10 @@ export default function FinancePage() {
 
       setShowExpenseModal(false)
       setExpenseForm({ type: '', amount: '', date: '', notes: '', budget_id: '' })
-      alert('Expense added successfully!')
+      toast('Expense added successfully!')
     } catch (error: any) {
       console.error('Error adding expense:', error)
-      alert(`Error adding expense: ${error.message}`)
+      toast(`Error adding expense: ${error.message}`)
     }
   }
 
@@ -416,7 +417,7 @@ export default function FinancePage() {
 
   const handleSubmitBudget = async () => {
     if (!budgetForm.event_name || !budgetForm.event_date) {
-      alert('Please fill in event name and date')
+      toast('Please fill in event name and date')
       return
     }
 
@@ -428,7 +429,7 @@ export default function FinancePage() {
     }
 
     if (totalAmount === 0) {
-      alert('Please enter a total budget amount or add expenses with valid amounts')
+      toast('Please enter a total budget amount or add expenses with valid amounts')
       return
     }
 
@@ -437,7 +438,7 @@ export default function FinancePage() {
       const supabase = createClient()
       const { data: { user: authUser } } = await supabase.auth.getUser()
       if (!authUser) {
-        alert('Please log in to create budget')
+        toast('Please log in to create budget')
         setSavingBudget(false)
         return
       }
@@ -532,16 +533,16 @@ export default function FinancePage() {
 
       setShowBudgetModal(false)
       resetBudgetForm()
-      alert('Budget submitted for approval!')
+      toast('Budget submitted for approval!')
     } catch (error: any) {
       console.error('Error creating budget:', error)
       // Salaries / Medical Stock / Equipment-Stocks are new categories (migration
       // 045) — give a clear, actionable message if that hasn't been applied yet
       // instead of surfacing the raw constraint error.
       if (error.message?.includes('budgets_event_type_check')) {
-        alert('This budget category isn\'t enabled yet — ask your admin to apply the latest database update, or pick one of the original categories (Game Day, Training Session, Gathering, Event, Other) for now.')
+        toast('This budget category isn\'t enabled yet — ask your admin to apply the latest database update, or pick one of the original categories (Game Day, Training Session, Gathering, Event, Other) for now.')
       } else {
-        alert(`Error creating budget: ${error.message}`)
+        toast(`Error creating budget: ${error.message}`)
       }
     } finally {
       setSavingBudget(false)
@@ -553,7 +554,7 @@ export default function FinancePage() {
       const supabase = createClient()
       const { data: { user: authUser } } = await supabase.auth.getUser()
       if (!authUser) {
-        alert('Please log in to approve budgets')
+        toast('Please log in to approve budgets')
         return
       }
 
@@ -564,16 +565,16 @@ export default function FinancePage() {
       
       const budgetsData = await db.getBudgets(authUser.id, user?.role || '')
       setBudgets(budgetsData)
-      alert('Budget approved successfully!')
+      toast('Budget approved successfully!')
     } catch (error: any) {
       console.error('Error approving budget:', error)
-      alert(`Error approving budget: ${error.message}`)
+      toast(`Error approving budget: ${error.message}`)
     }
   }
 
   const handleRejectBudget = async (budgetId: string, reason: string) => {
     if (!reason.trim()) {
-      alert('Please provide a reason for rejection')
+      toast('Please provide a reason for rejection')
       return
     }
 
@@ -581,7 +582,7 @@ export default function FinancePage() {
       const supabase = createClient()
       const { data: { user: authUser } } = await supabase.auth.getUser()
       if (!authUser) {
-        alert('Please log in to reject budgets')
+        toast('Please log in to reject budgets')
         return
       }
 
@@ -592,10 +593,10 @@ export default function FinancePage() {
       
       const budgetsData = await db.getBudgets(authUser.id, user?.role || '')
       setBudgets(budgetsData)
-      alert('Budget rejected successfully!')
+      toast('Budget rejected successfully!')
     } catch (error: any) {
       console.error('Error rejecting budget:', error)
-      alert(`Error rejecting budget: ${error.message}`)
+      toast(`Error rejecting budget: ${error.message}`)
     }
   }
 

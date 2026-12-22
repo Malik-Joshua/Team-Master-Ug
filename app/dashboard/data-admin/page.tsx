@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState, useCallback } from 'react'
+import { toast } from '@/lib/toast'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import Layout from '@/components/Layout'
@@ -434,18 +435,18 @@ export default function DataAdminDashboard() {
 
   const handleSaveMatch = async () => {
     if (!selectedMatchForStats) {
-      alert('Please select a match first')
+      toast('Please select a match first')
       return
     }
 
     if (!matchForm.match_date || !matchForm.opponent) {
-      alert('Please fill in match date and opponent')
+      toast('Please fill in match date and opponent')
       return
     }
 
     // Validate that the match date has passed
     if (!isActivityPast(matchForm.match_date, null)) {
-      alert('Cannot enter match stats for a future match. The match must have occurred before stats can be entered.')
+      toast('Cannot enter match stats for a future match. The match must have occurred before stats can be entered.')
       return
     }
 
@@ -455,7 +456,7 @@ export default function DataAdminDashboard() {
       const { data: { user: authUser } } = await supabase.auth.getUser()
 
       if (!authUser) {
-        alert('Please log in to save match stats')
+        toast('Please log in to save match stats')
         return
       }
 
@@ -569,11 +570,11 @@ export default function DataAdminDashboard() {
         }
 
         if (cardColumnsMissing) {
-          alert('Match stats saved. Note: red/yellow cards were not recorded — please run migration 049 in Supabase to enable the card feature.')
+          toast('Match stats saved. Note: red/yellow cards were not recorded — please run migration 049 in Supabase to enable the card feature.')
         }
       }
 
-      alert('Match stats saved successfully!')
+      toast('Match stats saved successfully!')
       setShowMatchForm(false)
       setMatchForm({
         match_date: '',
@@ -636,7 +637,7 @@ export default function DataAdminDashboard() {
       }
     } catch (error: any) {
       console.error('Error saving match stats:', error)
-      alert(`Error saving match stats: ${error.message}`)
+      toast(`Error saving match stats: ${error.message}`)
     } finally {
       setSaving(false)
     }
@@ -723,7 +724,7 @@ export default function DataAdminDashboard() {
       setShowStatsPreview(true)
     } catch (err: any) {
       console.error('Stats CSV parse error', err)
-      alert(`Could not read file: ${err.message}`)
+      toast(`Could not read file: ${err.message}`)
     } finally {
       setStatsImporting(false)
     }
@@ -749,7 +750,7 @@ export default function DataAdminDashboard() {
       }
     }
     if (Object.keys(updates).length === 0) {
-      alert('No matched players found. Check the CSV format and player names.')
+      toast('No matched players found. Check the CSV format and player names.')
       return
     }
     setPlayerStats(prev => ({ ...prev, ...updates }))
@@ -904,7 +905,7 @@ export default function DataAdminDashboard() {
 
   const handleCreateFixture = async () => {
     if (!fixtureForm.match_date || !fixtureForm.opponent) {
-      alert('Please fill in match date and opponent')
+      toast('Please fill in match date and opponent')
       return
     }
 
@@ -934,7 +935,7 @@ export default function DataAdminDashboard() {
         throw new Error(data.error || 'Failed to create fixture')
       }
 
-      alert('Fixture created successfully! The coach can now select the team for this fixture.')
+      toast('Fixture created successfully! The coach can now select the team for this fixture.')
       setShowCreateFixtureForm(false)
       setFixtureForm({
         match_date: '',
@@ -978,7 +979,7 @@ export default function DataAdminDashboard() {
       }
     } catch (error: any) {
       console.error('Error creating fixture:', error)
-      alert(`Error creating fixture: ${error.message}`)
+      toast(`Error creating fixture: ${error.message}`)
     } finally {
       setCreatingFixture(false)
     }
@@ -1096,7 +1097,7 @@ export default function DataAdminDashboard() {
       await addTournamentGame(id, { stage: 'quarter', bracket: outcome, order: 4 }, advanceOpponent)
       setAdvanceOpponent('')
       await loadTournaments()
-    } catch (err: any) { alert(`Error: ${err.message}`) }
+    } catch (err: any) { toast(`Error: ${err.message}`) }
   }
 
   const handleAdvance = async (id: string, slot: { stage: string; bracket: string | null; order: number }) => {
@@ -1104,14 +1105,14 @@ export default function DataAdminDashboard() {
       await addTournamentGame(id, slot, advanceOpponent)
       setAdvanceOpponent('')
       await loadTournaments()
-    } catch (err: any) { alert(`Error: ${err.message}`) }
+    } catch (err: any) { toast(`Error: ${err.message}`) }
   }
 
   const handleCompleteTournament = async (id: string, placement: string) => {
     try {
       await patchTournament(id, { final_placement: placement, status: 'completed' })
       await loadTournaments()
-    } catch (err: any) { alert(`Error: ${err.message}`) }
+    } catch (err: any) { toast(`Error: ${err.message}`) }
   }
 
   const handleDeleteTournament = async (id: string) => {
@@ -1121,7 +1122,7 @@ export default function DataAdminDashboard() {
       if (!res.ok) { const d = await res.json().catch(() => ({})); throw new Error(d.error || 'Delete failed') }
       if (activeTournamentId === id) setActiveTournamentId(null)
       await loadTournaments()
-    } catch (err: any) { alert(`Error: ${err.message}`) }
+    } catch (err: any) { toast(`Error: ${err.message}`) }
   }
 
   // Enter stats for a tournament game: hide the tracker, open the stats modal;

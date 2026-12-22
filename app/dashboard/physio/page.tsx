@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState, useCallback } from 'react'
+import { toast } from '@/lib/toast'
 import Layout from '@/components/Layout'
 import StatCard from '@/components/StatCard'
 import BirthdayAlert from '@/components/BirthdayAlert'
@@ -402,11 +403,11 @@ export default function PhysioDashboard() {
 
   const handleSaveInjury = async () => {
     if (!canRecordInjury) {
-      alert('Only the physio and team manager can record injuries')
+      toast('Only the physio and team manager can record injuries')
       return
     }
     if (!injuryForm.player_id || !injuryForm.injury_date || !injuryForm.cause || !injuryForm.diagnosis || !injuryForm.action_taken) {
-      alert('Please fill in all required fields (Player, Date, Cause, Diagnosis, Action Taken)')
+      toast('Please fill in all required fields (Player, Date, Cause, Diagnosis, Action Taken)')
       return
     }
 
@@ -415,7 +416,7 @@ export default function PhysioDashboard() {
       const supabase = createClient()
       const { data: { user: authUser } } = await supabase.auth.getUser()
       if (!authUser) {
-        alert('Please log in to save injuries')
+        toast('Please log in to save injuries')
         return
       }
 
@@ -526,7 +527,7 @@ export default function PhysioDashboard() {
         }
       }
       
-      alert('Injury saved successfully!')
+      toast('Injury saved successfully!')
 
       // Reset form
       setInjuryForm({
@@ -546,7 +547,7 @@ export default function PhysioDashboard() {
       setEditingInjury(null)
     } catch (error: any) {
       console.error('Error saving injury:', error)
-      alert(`Error saving injury: ${error.message}`)
+      toast(`Error saving injury: ${error.message}`)
     } finally {
       setSaving(false)
     }
@@ -554,7 +555,7 @@ export default function PhysioDashboard() {
 
   const handleClearInjury = async (injuryId: string) => {
     if (!canRecordInjury) {
-      alert('Only the physio and team manager can clear injuries')
+      toast('Only the physio and team manager can clear injuries')
       return
     }
     if (!confirm('Are you sure you want to clear this injury?')) return
@@ -563,7 +564,7 @@ export default function PhysioDashboard() {
       const supabase = createClient()
       const { data: { user: authUser } } = await supabase.auth.getUser()
       if (!authUser) {
-        alert('Please log in to clear injuries')
+        toast('Please log in to clear injuries')
         return
       }
 
@@ -579,10 +580,10 @@ export default function PhysioDashboard() {
       if (error) throw error
 
       await loadInjuries()
-      alert('Injury cleared successfully!')
+      toast('Injury cleared successfully!')
     } catch (error: any) {
       console.error('Error clearing injury:', error)
-      alert(`Error clearing injury: ${error.message}`)
+      toast(`Error clearing injury: ${error.message}`)
     }
   }
 

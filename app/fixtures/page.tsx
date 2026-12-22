@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState, useCallback, useRef } from 'react'
+import { toast } from '@/lib/toast'
 import { useRouter } from 'next/navigation'
 import Layout from '@/components/Layout'
 import { Users, Check, X, Save, Calendar, MapPin, Trophy, Plus, Eye, Trash2, Search, Download, Upload, FileSpreadsheet } from 'lucide-react'
@@ -688,11 +689,11 @@ export default function FixturesPage() {
         setViewedTeamSelection(data.selections || [])
         setShowTeamViewModal(true)
       } else {
-        alert('Failed to load team selection')
+        toast('Failed to load team selection')
       }
     } catch (error) {
       console.error('Error loading team selection:', error)
-      alert('Error loading team selection')
+      toast('Error loading team selection')
     } finally {
       setLoadingTeamView(false)
     }
@@ -706,7 +707,7 @@ export default function FixturesPage() {
       const response = await fetch(`/api/fixtures/${matchId}/squad-pdf`, { cache: 'no-store' })
       if (!response.ok) {
         const err = await response.json().catch(() => ({}))
-        alert(err.error || 'Failed to generate squad list')
+        toast(err.error || 'Failed to generate squad list')
         return
       }
       const blob = await response.blob()
@@ -724,7 +725,7 @@ export default function FixturesPage() {
       window.URL.revokeObjectURL(url)
     } catch (error) {
       console.error('Error downloading squad list:', error)
-      alert('Error downloading squad list')
+      toast('Error downloading squad list')
     } finally {
       setDownloadingSquadId('')
     }
@@ -819,13 +820,13 @@ export default function FixturesPage() {
       setEditingRoster(true)
       setShowSavedTeam(false)
       const src = previousSquads.find((s) => s.match_id === sourceMatchId)
-      alert(
+      toast(
         `Loaded ${map.size} player${map.size === 1 ? '' : 's'} from ${src ? 'vs ' + src.opponent : 'previous squad'}` +
         (skipped ? ` (${skipped} no longer available and were skipped)` : '') +
         `. Adjust as needed, then Save.`
       )
     } catch (e: any) {
-      alert(e.message || 'Could not load previous squad')
+      toast(e.message || 'Could not load previous squad')
     } finally {
       setApplyingSquad(false)
     }
@@ -849,7 +850,7 @@ export default function FixturesPage() {
       setShowSavedTeam(false)
       setEditingRoster(true)
     } catch (e: any) {
-      alert(e.message || 'Could not delete the squad')
+      toast(e.message || 'Could not delete the squad')
     } finally {
       setDeletingSquad(false)
     }
@@ -866,7 +867,7 @@ export default function FixturesPage() {
       const match = matches.find((m) => m.id === selectedMatchId)
       const cap = getMaxSquadSize(match)
       if (newSelections.size >= cap) {
-        alert(`This fixture's squad is capped at ${cap} players. Remove someone first, or edit the fixture's squad size.`)
+        toast(`This fixture's squad is capped at ${cap} players. Remove someone first, or edit the fixture's squad size.`)
         return
       }
       const format = getSquadFormat(match)
@@ -902,7 +903,7 @@ export default function FixturesPage() {
         const currentStarting = Array.from(newSelections.values())
           .filter((s) => s.is_starting && !s.is_substitute && s.player_id !== playerId).length
         if (currentStarting >= startingCap) {
-          alert(`Only ${startingCap} players can start for this fixture. Move someone to the bench first.`)
+          toast(`Only ${startingCap} players can start for this fixture. Move someone to the bench first.`)
           return
         }
       }
@@ -913,12 +914,12 @@ export default function FixturesPage() {
 
   const handleSave = async () => {
     if (!selectedMatchId) {
-      alert('Please select a match first')
+      toast('Please select a match first')
       return
     }
 
     if (teamSelections.size === 0) {
-      alert('Please select at least one player')
+      toast('Please select at least one player')
       return
     }
 
@@ -952,7 +953,7 @@ export default function FixturesPage() {
         }
       }
 
-      alert(selectedTournamentId
+      toast(selectedTournamentId
         ? `Team saved for the whole tournament (${targetMatchIds.length} game${targetMatchIds.length === 1 ? '' : 's'})!`
         : 'Team selection saved successfully!')
       // Collapse the roster into the saved-team view, with the team shown.
@@ -999,7 +1000,7 @@ export default function FixturesPage() {
     } catch (error: any) {
       console.error('Error saving team selection:', error)
       const errorMessage = error?.message || 'Unknown error occurred'
-      alert(`Error saving team selection: ${errorMessage}. Please check the console for details.`)
+      toast(`Error saving team selection: ${errorMessage}. Please check the console for details.`)
     } finally {
       setSaving(false)
     }
@@ -1011,16 +1012,16 @@ export default function FixturesPage() {
   // picks one squad for the whole tournament here.
   const handleCreateSevensTournament = async () => {
     if (!fixtureForm.match_date) {
-      alert('Please choose the Day 1 date.')
+      toast('Please choose the Day 1 date.')
       return
     }
     if (!sevensName.trim()) {
-      alert('Please give the tournament a name.')
+      toast('Please give the tournament a name.')
       return
     }
     const opponents = sevensOpponents.map((o) => o.trim())
     if (opponents.filter(Boolean).length < 3) {
-      alert('Please enter all 3 group-stage opponents.')
+      toast('Please enter all 3 group-stage opponents.')
       return
     }
     setCreatingFixture(true)
@@ -1039,7 +1040,7 @@ export default function FixturesPage() {
       })
       const data = await res.json()
       if (!res.ok) throw new Error(data.error || 'Failed to create tournament')
-      alert('Sevens tournament created! Track it and record each game from the Team Manager dashboard → Sevens Tournaments.')
+      toast('Sevens tournament created! Track it and record each game from the Team Manager dashboard → Sevens Tournaments.')
       setShowCreateFixtureForm(false)
       setSevensName(''); setSevensDay2(''); setSevensOpponents(['', '', '']); setSevensSquad([])
       setFixtureForm({
@@ -1047,7 +1048,7 @@ export default function FixturesPage() {
         squad_size: '23', venue: '', notes: '', physio_id: '', team_manager_id: '', coach_id: '', asst_coach_id: '',
       })
     } catch (err: any) {
-      alert(`Error: ${err.message}`)
+      toast(`Error: ${err.message}`)
     } finally {
       setCreatingFixture(false)
     }
@@ -1059,20 +1060,20 @@ export default function FixturesPage() {
       return
     }
     if (!fixtureForm.match_date || !fixtureForm.opponent) {
-      alert('Please fill in match date and opponent')
+      toast('Please fill in match date and opponent')
       return
     }
     if (fixtureForm.tournament_type === 'other' && !fixtureForm.custom_tournament_type.trim()) {
-      alert('Please enter the tournament name')
+      toast('Please enter the tournament name')
       return
     }
     const squadSizeNum = fixtureForm.squad_size ? parseInt(fixtureForm.squad_size, 10) : null
     if (squadSizeNum != null && (Number.isNaN(squadSizeNum) || squadSizeNum < 1)) {
-      alert('Squad size must be a positive number')
+      toast('Squad size must be a positive number')
       return
     }
     if (createSquads.length === 0) {
-      alert('Pick which squad this fixture is for')
+      toast('Pick which squad this fixture is for')
       return
     }
 
@@ -1109,7 +1110,7 @@ export default function FixturesPage() {
         throw new Error(data.error || 'Failed to create fixture')
       }
 
-      alert('Fixture created successfully! The coach can now select the team for this fixture.')
+      toast('Fixture created successfully! The coach can now select the team for this fixture.')
       setShowCreateFixtureForm(false)
       setCreateSquads([])
       setFixtureForm({
@@ -1150,7 +1151,7 @@ export default function FixturesPage() {
       }
     } catch (error: any) {
       console.error('Error creating fixture:', error)
-      alert(`Error creating fixture: ${error.message}`)
+      toast(`Error creating fixture: ${error.message}`)
     } finally {
       setCreatingFixture(false)
     }
@@ -1191,7 +1192,7 @@ export default function FixturesPage() {
       }
     } catch (error: any) {
       console.error('Error deleting fixture:', error)
-      alert(`Error deleting fixture: ${error.message}`)
+      toast(`Error deleting fixture: ${error.message}`)
     } finally {
       setDeletingFixtureId(null)
     }
@@ -1208,17 +1209,17 @@ export default function FixturesPage() {
 
   const handleSaveMatchStats = async () => {
     if (!selectedMatchForStats) {
-      alert('Please select a match first')
+      toast('Please select a match first')
       return
     }
 
     if (user?.role !== 'data_admin') {
-      alert('Only the team manager can enter match stats.')
+      toast('Only the team manager can enter match stats.')
       return
     }
 
     if (!matchForm.match_date || !matchForm.opponent) {
-      alert('Please fill in match date and opponent')
+      toast('Please fill in match date and opponent')
       return
     }
 
@@ -1229,9 +1230,9 @@ export default function FixturesPage() {
       windowEnd.setDate(windowEnd.getDate() + 2)
       const now = new Date()
       if (now < matchStart) {
-        alert('Match stats can only be entered on or after game day.')
+        toast('Match stats can only be entered on or after game day.')
       } else {
-        alert('Match stats entry is closed 2 days after game day.')
+        toast('Match stats entry is closed 2 days after game day.')
       }
       return
     }
@@ -1242,7 +1243,7 @@ export default function FixturesPage() {
       const { data: { user: authUser } } = await supabase.auth.getUser()
 
       if (!authUser) {
-        alert('Please log in to save match stats')
+        toast('Please log in to save match stats')
         return
       }
 
@@ -1394,11 +1395,11 @@ export default function FixturesPage() {
         }
 
         if (cardColumnsMissing) {
-          alert('Match stats saved. Note: red/yellow cards were not recorded — please run migration 049 in Supabase to enable the card feature.')
+          toast('Match stats saved. Note: red/yellow cards were not recorded — please run migration 049 in Supabase to enable the card feature.')
         }
       }
 
-      alert('Match stats saved successfully!')
+      toast('Match stats saved successfully!')
       setShowMatchForm(false)
       setMatchForm({
         match_date: '',
@@ -1445,7 +1446,7 @@ export default function FixturesPage() {
       }
     } catch (error: any) {
       console.error('Error saving match stats:', error)
-      alert(`Error saving match stats: ${error.message}`)
+      toast(`Error saving match stats: ${error.message}`)
     } finally {
       setSavingMatchStats(false)
     }
@@ -1977,11 +1978,11 @@ export default function FixturesPage() {
         // deploy is that migration 049 hasn't been applied yet.
         setHiddenSummaryIds((prev) => { const s = new Set(prev); s.delete(matchId); return s })
         const j = await r.json().catch(() => ({}))
-        alert(j.error || 'Could not hide this summary. Please try again.')
+        toast(j.error || 'Could not hide this summary. Please try again.')
       }
     } catch (e: any) {
       setHiddenSummaryIds((prev) => { const s = new Set(prev); s.delete(matchId); return s })
-      alert(e?.message || 'Could not hide this summary.')
+      toast(e?.message || 'Could not hide this summary.')
     } finally {
       setHidingSummaryId('')
     }

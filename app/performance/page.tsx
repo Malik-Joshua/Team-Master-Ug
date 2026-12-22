@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState, useCallback } from 'react'
+import { toast } from '@/lib/toast'
 import Layout from '@/components/Layout'
 import StatCard from '@/components/StatCard'
 import { BarChart3, TrendingUp, TrendingDown, Trophy, Target, Activity, Calendar, Users, Award, AlertCircle, DollarSign, FileText, CheckCircle, Plus, Edit, Trash2, X, Save, Utensils, Dumbbell, PlayCircle, MapPin } from 'lucide-react'
@@ -468,17 +469,17 @@ export default function PerformancePage() {
   const handleSaveResource = async () => {
     // Validate required fields
     if (!resourceForm.title || !resourceForm.title.trim()) {
-      alert('Please enter a title for the resource')
+      toast('Please enter a title for the resource')
       return
     }
 
     if (!resourceForm.content || !resourceForm.content.trim()) {
-      alert('Please enter content for the resource')
+      toast('Please enter content for the resource')
       return
     }
 
     if (!resourceForm.resource_type) {
-      alert('Please select a resource type')
+      toast('Please select a resource type')
       return
     }
 
@@ -512,15 +513,15 @@ export default function PerformancePage() {
           links: [],
           is_active: true,
         })
-        alert(editingResource ? 'Resource updated successfully!' : 'Resource created successfully!')
+        toast(editingResource ? 'Resource updated successfully!' : 'Resource created successfully!')
       } else {
         console.error('Error saving resource:', responseData)
         const errorMessage = responseData.error || `Failed to ${editingResource ? 'update' : 'create'} resource. Status: ${response.status}`
-        alert(`Error: ${errorMessage}`)
+        toast(`Error: ${errorMessage}`)
       }
     } catch (error: any) {
       console.error('Exception saving resource:', error)
-      alert(`Error: ${error.message || 'Failed to save resource. Please try again.'}`)
+      toast(`Error: ${error.message || 'Failed to save resource. Please try again.'}`)
     }
   }
 
@@ -537,10 +538,10 @@ export default function PerformancePage() {
         await loadPerformanceResources(user?.role || 'player')
       } else {
         const error = await response.json()
-        alert(`Error: ${error.error}`)
+        toast(`Error: ${error.error}`)
       }
     } catch (error: any) {
-      alert(`Error: ${error.message}`)
+      toast(`Error: ${error.message}`)
     }
   }
 

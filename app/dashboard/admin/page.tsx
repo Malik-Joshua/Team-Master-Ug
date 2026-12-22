@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState, useCallback } from 'react'
+import { toast } from '@/lib/toast'
 import { useRouter } from 'next/navigation'
 import Layout from '@/components/Layout'
 import StatCard from '@/components/StatCard'
@@ -337,7 +338,7 @@ export default function AdminDashboard() {
       const supabase = createClient()
       const { data: { user: authUser } } = await supabase.auth.getUser()
       if (!authUser) {
-        alert('Please log in to approve budgets')
+        toast('Please log in to approve budgets')
         return
       }
 
@@ -348,16 +349,16 @@ export default function AdminDashboard() {
       setPendingBudgets(budgets)
       setShowBudgetModal(false)
       setSelectedBudget(null)
-      alert('Budget approved successfully!')
+      toast('Budget approved successfully!')
     } catch (error: any) {
       console.error('Error approving budget:', error)
-      alert(`Error approving budget: ${error.message}`)
+      toast(`Error approving budget: ${error.message}`)
     }
   }
 
   const handleRejectBudget = async (budgetId: string) => {
     if (!rejectionReason.trim()) {
-      alert('Please provide a reason for rejection')
+      toast('Please provide a reason for rejection')
       return
     }
 
@@ -365,7 +366,7 @@ export default function AdminDashboard() {
       const supabase = createClient()
       const { data: { user: authUser } } = await supabase.auth.getUser()
       if (!authUser) {
-        alert('Please log in to reject budgets')
+        toast('Please log in to reject budgets')
         return
       }
 
@@ -377,10 +378,10 @@ export default function AdminDashboard() {
       setRejectionReason('')
       setShowBudgetModal(false)
       setSelectedBudget(null)
-      alert('Budget rejected successfully!')
+      toast('Budget rejected successfully!')
     } catch (error: any) {
       console.error('Error rejecting budget:', error)
-      alert(`Error rejecting budget: ${error.message}`)
+      toast(`Error rejecting budget: ${error.message}`)
     }
   }
 

@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState, useCallback } from 'react'
+import { toast } from '@/lib/toast'
 import Layout from '@/components/Layout'
 import ConceptStatCard from '@/components/ConceptStatCard'
 import { PageHeader, Button, Card, StatGrid } from '@/components/ui'
@@ -139,7 +140,7 @@ export default function PlayersPage() {
       })
       const data = await res.json()
       if (!res.ok) {
-        alert(data.error || 'Failed to update player status')
+        toast(data.error || 'Failed to update player status')
         return
       }
       // Reflect the new status locally so the badge/actions update immediately.
@@ -150,7 +151,7 @@ export default function PlayersPage() {
       ))
       setConfirmAction(null)
     } catch (err: any) {
-      alert(`Error: ${err.message}`)
+      toast(`Error: ${err.message}`)
     } finally {
       setProcessingAction(false)
     }
@@ -224,10 +225,10 @@ export default function PlayersPage() {
         
         if (response.ok) {
           setClubCaptainStatus(prev => ({ ...prev, [playerId]: false }))
-          alert(`${player.name} is no longer a club captain`)
+          toast(`${player.name} is no longer a club captain`)
         } else {
           const error = await response.json()
-          alert(`Failed to remove club captain role: ${error.error || 'Unknown error'}`)
+          toast(`Failed to remove club captain role: ${error.error || 'Unknown error'}`)
         }
       } else {
         // Promote to club captain
@@ -237,15 +238,15 @@ export default function PlayersPage() {
         
         if (response.ok) {
           setClubCaptainStatus(prev => ({ ...prev, [playerId]: true }))
-          alert(`${player.name} is now a club captain. They will see the club captain dashboard when they log in.`)
+          toast(`${player.name} is now a club captain. They will see the club captain dashboard when they log in.`)
         } else {
           const error = await response.json()
-          alert(`Failed to promote to club captain: ${error.error || 'Unknown error'}`)
+          toast(`Failed to promote to club captain: ${error.error || 'Unknown error'}`)
         }
       }
     } catch (error: any) {
       console.error('Error toggling club captain:', error)
-      alert(`Error: ${error.message || 'Failed to update club captain status'}`)
+      toast(`Error: ${error.message || 'Failed to update club captain status'}`)
     } finally {
       setTogglingClubCaptain(null)
     }
@@ -291,7 +292,7 @@ export default function PlayersPage() {
               console.error('Error from players API:', errorData)
               // Show user-friendly error message
               if (errorData.error?.includes('SUPABASE_SERVICE_ROLE_KEY')) {
-                alert('Configuration Error: The SUPABASE_SERVICE_ROLE_KEY environment variable is not set in Vercel. Please check your deployment settings.')
+                toast('Configuration Error: The SUPABASE_SERVICE_ROLE_KEY environment variable is not set in Vercel. Please check your deployment settings.')
               } else if (errorData.error) {
                 console.error('API Error Details:', errorData)
               }
@@ -374,10 +375,10 @@ export default function PlayersPage() {
       // manager can still hand it over manually — the account exists
       // either way, only the delivery method differs.
       if (result?.data?.emailSent) {
-        alert('Player added successfully! A welcome email with their login details has been sent.')
+        toast('Player added successfully! A welcome email with their login details has been sent.')
       } else {
         const reason = result?.data?.emailError ? ` (${result.data.emailError})` : ''
-        alert(
+        toast(
           `Player added successfully! Could not send a welcome email${reason}.\n\n` +
           `Share these sign-in details with them directly:\n` +
           `Email: ${playerForm.email}\nTemporary password: ${result?.data?.tempPassword || '(unavailable)'}`
@@ -385,7 +386,7 @@ export default function PlayersPage() {
       }
     } catch (error: any) {
       console.error('Error adding player:', error)
-      alert(`Error: ${error.message}`)
+      toast(`Error: ${error.message}`)
     } finally {
       setSaving(false)
     }
@@ -470,10 +471,10 @@ export default function PlayersPage() {
       }
       
       setShowEditModal(false)
-      alert('Player updated successfully!')
+      toast('Player updated successfully!')
     } catch (error: any) {
       console.error('Error updating player:', error)
-      alert(`Error: ${error.message}`)
+      toast(`Error: ${error.message}`)
     } finally {
       setSaving(false)
     }
@@ -1214,12 +1215,12 @@ export default function PlayersPage() {
                       throw new Error(error.error || 'Failed to update gym metrics')
                     }
 
-                    alert('Gym metrics updated successfully!')
+                    toast('Gym metrics updated successfully!')
                     setShowGymMetricsModal(false)
                     setSelectedPlayerForGym(null)
                   } catch (error: any) {
                     console.error('Error updating gym metrics:', error)
-                    alert(`Error updating gym metrics: ${error.message}`)
+                    toast(`Error updating gym metrics: ${error.message}`)
                   } finally {
                     setSavingGymMetrics(false)
                   }

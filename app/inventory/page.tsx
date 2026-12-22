@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState, useCallback } from 'react'
+import { toast } from '@/lib/toast'
 import Layout from '@/components/Layout'
 import StatCard from '@/components/StatCard'
 import {
@@ -124,9 +125,9 @@ export default function InventoryPage() {
 
   const handleReceiveSubmit = async () => {
     const qty = parseInt(receiveForm.quantity_received, 10)
-    if (!qty || qty <= 0) { alert('Enter how many units were received'); return }
-    if (receiveForm.mode === 'existing' && !receiveForm.item_id) { alert('Pick an item type'); return }
-    if (receiveForm.mode === 'new' && !receiveForm.item_name.trim()) { alert('Enter a name for the new item type'); return }
+    if (!qty || qty <= 0) { toast('Enter how many units were received'); return }
+    if (receiveForm.mode === 'existing' && !receiveForm.item_id) { toast('Pick an item type'); return }
+    if (receiveForm.mode === 'new' && !receiveForm.item_name.trim()) { toast('Enter a name for the new item type'); return }
 
     setSavingReceive(true)
     try {
@@ -156,9 +157,9 @@ export default function InventoryPage() {
       await loadData()
       setShowReceiveModal(false)
       resetReceiveForm()
-      alert('Stock received and logged!')
+      toast('Stock received and logged!')
     } catch (err: any) {
-      alert(`Error: ${err.message}`)
+      toast(`Error: ${err.message}`)
     } finally {
       setSavingReceive(false)
     }
@@ -187,9 +188,9 @@ export default function InventoryPage() {
       if (!res.ok) throw new Error(data.error || 'Failed to update item')
       await loadData()
       setShowEditModal(false)
-      alert('Item details updated!')
+      toast('Item details updated!')
     } catch (err: any) {
-      alert(`Error: ${err.message}`)
+      toast(`Error: ${err.message}`)
     } finally {
       setSavingEdit(false)
     }
@@ -203,7 +204,7 @@ export default function InventoryPage() {
       if (!res.ok) throw new Error(data.error || 'Failed to delete item')
       await loadData()
     } catch (err: any) {
-      alert(`Error: ${err.message}`)
+      toast(`Error: ${err.message}`)
     }
   }
 
@@ -216,7 +217,7 @@ export default function InventoryPage() {
   const handleMoveSubmit = async () => {
     if (!moveModal) return
     const qty = parseInt(moveQuantity, 10)
-    if (!qty || qty <= 0) { alert('Enter a quantity'); return }
+    if (!qty || qty <= 0) { toast('Enter a quantity'); return }
 
     const { item, action, destination } = moveModal
     const body = action === 'issue'
@@ -233,7 +234,7 @@ export default function InventoryPage() {
       await loadData()
       setMoveModal(null)
     } catch (err: any) {
-      alert(`Error: ${err.message}`)
+      toast(`Error: ${err.message}`)
     } finally {
       setSavingMove(false)
     }
@@ -259,9 +260,9 @@ export default function InventoryPage() {
       if (!res.ok) throw new Error(data.error || 'Failed to confirm reconciliation')
       await loadData()
       setReconcileItem(null)
-      alert('Marked as reconciled.')
+      toast('Marked as reconciled.')
     } catch (err: any) {
-      alert(`Error: ${err.message}`)
+      toast(`Error: ${err.message}`)
     } finally {
       setSavingReconcile(false)
     }
@@ -270,7 +271,7 @@ export default function InventoryPage() {
   const handleReconcileFound = async () => {
     if (!reconcileItem) return
     const qty = parseInt(reconcileFoundQty, 10)
-    if (!qty || qty <= 0) { alert('Enter how many units were found'); return }
+    if (!qty || qty <= 0) { toast('Enter how many units were found'); return }
     setSavingReconcile(true)
     try {
       const res = await fetch('/api/inventory/move', {
@@ -281,9 +282,9 @@ export default function InventoryPage() {
       if (!res.ok) throw new Error(data.error || 'Failed to log found stock')
       await loadData()
       setReconcileItem(null)
-      alert('Found stock logged!')
+      toast('Found stock logged!')
     } catch (err: any) {
-      alert(`Error: ${err.message}`)
+      toast(`Error: ${err.message}`)
     } finally {
       setSavingReconcile(false)
     }
@@ -292,7 +293,7 @@ export default function InventoryPage() {
   const handleReconcileShortfall = async () => {
     if (!reconcileItem) return
     const qty = parseInt(reconcileShortfallQty, 10)
-    if (!qty || qty <= 0) { alert('Enter how many units are missing'); return }
+    if (!qty || qty <= 0) { toast('Enter how many units are missing'); return }
     setSavingReconcile(true)
     try {
       const res = await fetch('/api/inventory/move', {
@@ -303,9 +304,9 @@ export default function InventoryPage() {
       if (!res.ok) throw new Error(data.error || 'Failed to log shortfall')
       await loadData()
       setReconcileItem(null)
-      alert('Shortfall logged!')
+      toast('Shortfall logged!')
     } catch (err: any) {
-      alert(`Error: ${err.message}`)
+      toast(`Error: ${err.message}`)
     } finally {
       setSavingReconcile(false)
     }

@@ -7,7 +7,8 @@ import { Button } from '@/components/ui'
 import { toast } from '@/lib/toast'
 import { seasonSpanLabel, getCurrentSeasonYear } from '@/lib/season'
 import LegacyImportModal from '@/components/LegacyImportModal'
-import { History, Trophy, Users, Save, Trash2, Pencil, X, AlertTriangle, Archive, Upload } from 'lucide-react'
+import LegacyScanModal from '@/components/LegacyScanModal'
+import { History, Trophy, Users, Save, Trash2, Pencil, X, AlertTriangle, Archive, Upload, ScanLine } from 'lucide-react'
 
 interface PlayerOption { user_id: string; name: string; player_number_display?: string | null }
 interface PlayerRow {
@@ -78,6 +79,7 @@ export default function LegacyDataPage() {
   const [savingP, setSavingP] = useState(false)
   const [savingC, setSavingC] = useState(false)
   const [showImport, setShowImport] = useState(false)
+  const [showScan, setShowScan] = useState(false)
 
   const isEditor = user && (user.role === 'admin' || user.role === 'data_admin')
 
@@ -218,6 +220,7 @@ export default function LegacyDataPage() {
             <button onClick={() => setTab('players')} className={`px-3 py-1.5 rounded-[6px] text-sm font-medium inline-flex items-center gap-1.5 ${tab === 'players' ? 'bg-tm-secondary text-tm-on-secondary' : 'text-tm-text-2'}`}><Users className="w-4 h-4" /> Player stats</button>
             <button onClick={() => setTab('club')} className={`px-3 py-1.5 rounded-[6px] text-sm font-medium inline-flex items-center gap-1.5 ${tab === 'club' ? 'bg-tm-secondary text-tm-on-secondary' : 'text-tm-text-2'}`}><Trophy className="w-4 h-4" /> Club record</button>
           </div>
+          <button onClick={() => setShowScan(true)} className="ml-auto inline-flex items-center gap-1.5 rounded-[6px] border border-tm-secondary/40 text-tm-secondary px-3 py-1.5 text-sm font-medium hover:bg-tm-secondary/10"><ScanLine className="w-4 h-4" /> Scan a document (AI)</button>
         </div>
 
         {tab === 'players' ? (
@@ -368,6 +371,16 @@ export default function LegacyDataPage() {
           players={players}
           onClose={() => setShowImport(false)}
           onImported={loadRows}
+        />
+      )}
+
+      {showScan && (
+        <LegacyScanModal
+          season={activeSeason}
+          seasonLabel={seasonSpanLabel(seasonMonth, activeSeason)}
+          players={players}
+          onClose={() => setShowScan(false)}
+          onApplied={loadRows}
         />
       )}
     </Layout>

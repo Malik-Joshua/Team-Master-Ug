@@ -1,0 +1,360 @@
+'use client'
+
+import { useEffect, useState, useCallback } from 'react'
+import Layout from '@/components/Layout'
+import { createClient } from '@/lib/supabase/client'
+import { Button } from '@/components/ui'
+import { toast } from '@/lib/toast'
+import { seasonSpanLabel, getCurrentSeasonYear } from '@/lib/season'
+import { History, Trophy, Users, Save, Trash2, Pencil, X, AlertTriangle, Archive } from 'lucide-react'
+
+interface PlayerOption { user_id: string; name: string; player_number_display?: string | null }
+interface PlayerRow {
+  id: string; player_id: string | null; player_name: string; season_year: number
+  caps: number; tries: number; tackles_made: number; minutes_played: number; ball_carries: number
+  yellow_cards: number; red_cards: number; points: number; training_sessions: number; training_present: number
+  notes: string | null
+}
+interface ClubRow {
+  id: string; season_year: number; played: number; won: number; drawn: number; lost: number
+  points_for: number; points_against: number; tries_for: number; tries_against: number
+  honours: string | null; notes: string | null
+}
+
+type Tab = 'players' | 'club'
+
+const PLAYER_METRICS: { key: keyof PlayerRow; label: string }[] = [
+  { key: 'caps', label: 'Caps' },
+  { key: 'tries', label: 'Tries' },
+  { key: 'tackles_made', label: 'Tackles' },
+  { key: 'minutes_played', label: 'Minutes' },
+  { key: 'ball_carries', label: 'Carries' },
+  { key: 'points', label: 'Points' },
+  { key: 'yellow_cards', label: 'Yellow cards' },
+  { key: 'red_cards', label: 'Red cards' },
+  { key: 'training_sessions', label: 'Training sessions' },
+  { key: 'training_present', label: 'Sessions attended' },
+]
+
+const CLUB_METRICS: { key: keyof ClubRow; label: string }[] = [
+  { key: 'played', label: 'Played' },
+  { key: 'won', label: 'Won' },
+  { key: 'drawn', label: 'Drawn' },
+  { key: 'lost', label: 'Lost' },
+  { key: 'points_for', label: 'Points for' },
+  { key: 'points_against', label: 'Points against' },
+  { key: 'tries_for', label: 'Tries for' },
+  { key: 'tries_against', label: 'Tries against' },
+]
+
+const emptyPlayerForm = (season: number) => ({
+  id: '', player_id: '', player_name: '', season_year: season,
+  caps: 0, tries: 0, tackles_made: 0, minutes_played: 0, ball_carries: 0,
+  yellow_cards: 0, red_cards: 0, points: 0, training_sessions: 0, training_present: 0, notes: '',
+})
+const emptyClubForm = (season: number) => ({
+  id: '', season_year: season, played: 0, won: 0, drawn: 0, lost: 0,
+  points_for: 0, points_against: 0, tries_for: 0, tries_against: 0, honours: '', notes: '',
+})
+
+const inputCls = 'w-full rounded-[6px] bg-tm-surface border border-tm-border px-3 py-2 text-sm text-tm-text-1 focus:border-tm-secondary focus:outline-none'
+const labelCls = 'block text-xs font-semibold text-tm-text-3 uppercase mb-1'
+
+export default function LegacyDataPage() {
+  const [user, setUser] = useState<any>(null)
+  const [loading, setLoading] = useState(true)
+  const [tab, setTab] = useState<Tab>('players')
+  const [seasonMonth, setSeasonMonth] = useState<string | null>(null)
+  const [activeSeason, setActiveSeason] = useState<number>(getCurrentSeasonYear(null))
+  const [migrationNeeded, setMigrationNeeded] = useState(false)
+
+  const [players, setPlayers] = useState<PlayerOption[]>([])
+  const [playerRows, setPlayerRows] = useState<PlayerRow[]>([])
+  const [clubRows, setClubRows] = useState<ClubRow[]>([])
+
+  const [pForm, setPForm] = useState(emptyPlayerForm(activeSeason))
+  const [cForm, setCForm] = useState(emptyClubForm(activeSeason))
+  const [savingP, setSavingP] = useState(false)
+  const [savingC, setSavingC] = useState(false)
+
+  const isEditor = user && (user.role === 'admin' || user.role === 'data_admin')
+
+  // Season options: current season back 14 years, newest first.
+  const currentSeason = getCurrentSeasonYear(seasonMonth)
+  const seasonYears: number[] = []
+  for (let y = currentSeason; y >= currentSeason - 14; y--) seasonYears.push(y)
+
+  const loadRows = useCallback(async () => {
+    const [pRes, cRes] = await Promise.all([
+      fetch('/api/legacy/player-stats').then((r) => r.json()).catch(() => ({ rows: [] })),
+      fetch('/api/legacy/club-stats').then((r) => r.json()).catch(() => ({ rows: [] })),
+    ])
+    if (pRes.migrationRequired || cRes.migrationRequired) setMigrationNeeded(true)
+    setPlayerRows(pRes.rows || [])
+    setClubRows(cRes.rows || [])
+  }, [])
+
+  const init = useCallback(async () => {
+    const supabase = createClient()
+    const { data: { user: authUser } } = await supabase.auth.getUser()
+    if (!authUser) { setLoading(false); return }
+    const { data: profile } = await supabase.from('user_profiles').select('role, name').eq('user_id', authUser.id).single()
+    setUser({ ...authUser, role: profile?.role, name: profile?.name })
+    if (!profile || !['admin', 'data_admin'].includes(profile.role)) { setLoading(false); return }
+
+    const { data: club } = await supabase
+      .from('club_settings').select('season_start_month')
+      .order('updated_at', { ascending: false, nullsFirst: false }).limit(1).maybeSingle()
+    setSeasonMonth(club?.season_start_month || null)
+    const cur = getCurrentSeasonYear(club?.season_start_month || null)
+    setActiveSeason(cur)
+    setPForm(emptyPlayerForm(cur))
+    setCForm(emptyClubForm(cur))
+
+    try {
+      const pr = await fetch('/api/admin/players').then((r) => r.json())
+      setPlayers((pr.players || []).map((p: any) => ({ user_id: p.user_id, name: p.name, player_number_display: p.player_number_display })))
+    } catch {}
+    await loadRows()
+    setLoading(false)
+  }, [loadRows])
+
+  useEffect(() => { init() }, [init])
+
+  // Keep the active season in sync with the forms (only when not editing an existing row).
+  useEffect(() => {
+    setPForm((f) => (f.id ? f : { ...f, season_year: activeSeason }))
+    setCForm((f) => (f.id ? f : { ...f, season_year: activeSeason }))
+  }, [activeSeason])
+
+  async function savePlayer() {
+    if (!pForm.player_name.trim() && !pForm.player_id) { toast('Pick a player or type a name.', 'warning'); return }
+    setSavingP(true)
+    try {
+      const chosen = players.find((p) => p.user_id === pForm.player_id)
+      const body = { ...pForm, player_name: chosen?.name || pForm.player_name.trim(), player_id: pForm.player_id || null }
+      const res = await fetch('/api/legacy/player-stats', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+      const j = await res.json()
+      if (!res.ok) { toast(j.error || 'Could not save.', 'error'); return }
+      toast(`Saved ${body.player_name}'s ${seasonSpanLabel(seasonMonth, pForm.season_year)} record.`, 'success')
+      setPForm(emptyPlayerForm(activeSeason))
+      await loadRows()
+    } finally { setSavingP(false) }
+  }
+
+  async function saveClub() {
+    setSavingC(true)
+    try {
+      const res = await fetch('/api/legacy/club-stats', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(cForm) })
+      const j = await res.json()
+      if (!res.ok) { toast(j.error || 'Could not save.', 'error'); return }
+      toast(`Saved the club's ${seasonSpanLabel(seasonMonth, cForm.season_year)} record.`, 'success')
+      setCForm(emptyClubForm(activeSeason))
+      await loadRows()
+    } finally { setSavingC(false) }
+  }
+
+  async function deletePlayer(id: string) {
+    const res = await fetch(`/api/legacy/player-stats/${id}`, { method: 'DELETE' })
+    if (res.ok) { toast('Removed.', 'success'); setPlayerRows((r) => r.filter((x) => x.id !== id)) }
+    else toast('Could not remove.', 'error')
+  }
+  async function deleteClub(id: string) {
+    const res = await fetch(`/api/legacy/club-stats?id=${id}`, { method: 'DELETE' })
+    if (res.ok) { toast('Removed.', 'success'); setClubRows((r) => r.filter((x) => x.id !== id)) }
+    else toast('Could not remove.', 'error')
+  }
+
+  function editPlayer(row: PlayerRow) {
+    setPForm({ ...emptyPlayerForm(row.season_year), ...row, player_id: row.player_id || '', notes: row.notes || '' } as any)
+    setTab('players'); window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+  function editClub(row: ClubRow) {
+    setCForm({ ...emptyClubForm(row.season_year), ...row, honours: row.honours || '', notes: row.notes || '' } as any)
+    setTab('club'); window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+
+  if (loading) {
+    return <Layout pageTitle="Legacy data"><div className="p-8 text-center text-tm-text-3">Loading…</div></Layout>
+  }
+  if (!isEditor) {
+    return (
+      <Layout pageTitle="Legacy data">
+        <div className="max-w-xl mx-auto mt-10 bg-tm-surface border border-tm-border rounded-card p-6 text-center">
+          <History className="w-8 h-8 text-tm-text-3 mx-auto mb-3" />
+          <h2 className="text-lg font-semibold text-tm-text-1 mb-1">Admins only</h2>
+          <p className="text-sm text-tm-text-3">Legacy data entry is available to admins and data admins.</p>
+        </div>
+      </Layout>
+    )
+  }
+
+  return (
+    <Layout pageTitle="Legacy data">
+      <div className="space-y-6">
+        <div>
+          <h1 className="text-2xl font-bold text-tm-text-1 flex items-center gap-2"><History className="w-6 h-6 text-tm-secondary" /> Legacy data</h1>
+          <p className="text-sm text-tm-text-3 mt-1">Carry your club&apos;s past history into TeamMaster so stats reflect the real totals — not just what&apos;s tracked since you started. Enter it per season; it&apos;s added on top of live data.</p>
+        </div>
+
+        {migrationNeeded && (
+          <div className="flex items-start gap-3 rounded-card border border-warning/30 bg-warning/10 px-4 py-3 text-sm text-tm-text-1">
+            <AlertTriangle className="w-5 h-5 text-warning flex-shrink-0 mt-0.5" />
+            <div>Legacy tables aren&apos;t set up yet. Run <code className="px-1 rounded bg-tm-surface-hover">supabase/migrations/070_legacy_data.sql</code> in the Supabase SQL editor, then reload. You can fill the forms, but saving won&apos;t work until then.</div>
+          </div>
+        )}
+
+        {/* Season + tabs */}
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-semibold text-tm-text-3 uppercase">Season</span>
+            <select value={activeSeason} onChange={(e) => setActiveSeason(parseInt(e.target.value, 10))} className={inputCls + ' w-auto'}>
+              {seasonYears.map((y) => <option key={y} value={y}>{seasonSpanLabel(seasonMonth, y)}</option>)}
+            </select>
+          </div>
+          <div className="flex items-center gap-1 rounded-[8px] bg-tm-surface-hover p-1">
+            <button onClick={() => setTab('players')} className={`px-3 py-1.5 rounded-[6px] text-sm font-medium inline-flex items-center gap-1.5 ${tab === 'players' ? 'bg-tm-secondary text-tm-on-secondary' : 'text-tm-text-2'}`}><Users className="w-4 h-4" /> Player stats</button>
+            <button onClick={() => setTab('club')} className={`px-3 py-1.5 rounded-[6px] text-sm font-medium inline-flex items-center gap-1.5 ${tab === 'club' ? 'bg-tm-secondary text-tm-on-secondary' : 'text-tm-text-2'}`}><Trophy className="w-4 h-4" /> Club record</button>
+          </div>
+        </div>
+
+        {tab === 'players' ? (
+          <>
+            {/* Player form */}
+            <div className="bg-tm-surface border border-tm-border rounded-card p-5">
+              <div className="flex items-center justify-between mb-4">
+                <h2 className="font-semibold text-tm-text-1">{pForm.id ? 'Edit' : 'Add'} a player&apos;s season record</h2>
+                {pForm.id && <button onClick={() => setPForm(emptyPlayerForm(activeSeason))} className="text-xs text-tm-text-3 inline-flex items-center gap-1"><X className="w-3 h-3" /> Cancel edit</button>}
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-4">
+                <div>
+                  <label className={labelCls}>Player</label>
+                  <select value={pForm.player_id} onChange={(e) => setPForm({ ...pForm, player_id: e.target.value })} className={inputCls}>
+                    <option value="">— Link to a player —</option>
+                    {players.map((p) => <option key={p.user_id} value={p.user_id}>{p.name}{p.player_number_display ? ` · ${p.player_number_display}` : ''}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label className={labelCls}>…or name (not yet on TeamMaster)</label>
+                  <input value={pForm.player_name} onChange={(e) => setPForm({ ...pForm, player_name: e.target.value })} placeholder="e.g. John Okello (retired)" className={inputCls} disabled={!!pForm.player_id} />
+                </div>
+                <div>
+                  <label className={labelCls}>Season</label>
+                  <select value={pForm.season_year} onChange={(e) => setPForm({ ...pForm, season_year: parseInt(e.target.value, 10) })} className={inputCls}>
+                    {seasonYears.map((y) => <option key={y} value={y}>{seasonSpanLabel(seasonMonth, y)}</option>)}
+                  </select>
+                </div>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3 mb-4">
+                {PLAYER_METRICS.map((m) => (
+                  <div key={m.key as string}>
+                    <label className={labelCls}>{m.label}</label>
+                    <input type="number" min={0} value={(pForm as any)[m.key]} onChange={(e) => setPForm({ ...pForm, [m.key]: Math.max(0, parseInt(e.target.value || '0', 10)) })} className={inputCls} />
+                  </div>
+                ))}
+              </div>
+              <div className="mb-4">
+                <label className={labelCls}>Notes (optional)</label>
+                <input value={pForm.notes} onChange={(e) => setPForm({ ...pForm, notes: e.target.value })} placeholder="Source, caveats…" className={inputCls} />
+              </div>
+              <Button onClick={savePlayer} disabled={savingP} icon={Save}>{savingP ? 'Saving…' : pForm.id ? 'Update record' : 'Save record'}</Button>
+            </div>
+
+            {/* Player list */}
+            <div className="bg-tm-surface border border-tm-border rounded-card overflow-hidden">
+              <div className="px-5 py-3 border-b border-tm-border text-sm font-semibold text-tm-text-1">Entered player records ({playerRows.length})</div>
+              {playerRows.length === 0 ? (
+                <div className="p-8 text-center text-tm-text-3 text-sm flex flex-col items-center gap-2"><Archive className="w-6 h-6" /> No legacy player records yet.</div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm">
+                    <thead><tr className="text-left text-xs text-tm-text-3 uppercase border-b border-tm-border">
+                      <th className="px-4 py-2">Player</th><th className="px-4 py-2">Season</th><th className="px-4 py-2">Caps</th><th className="px-4 py-2">Tries</th><th className="px-4 py-2">Tackles</th><th className="px-4 py-2">Att.</th><th className="px-4 py-2"></th>
+                    </tr></thead>
+                    <tbody>
+                      {playerRows.map((r) => (
+                        <tr key={r.id} className="border-b border-tm-border/50 hover:bg-tm-surface-hover">
+                          <td className="px-4 py-2 text-tm-text-1 font-medium">{r.player_name}{!r.player_id && <span className="ml-1.5 text-[10px] text-tm-text-3">(unlinked)</span>}</td>
+                          <td className="px-4 py-2 text-tm-text-2">{seasonSpanLabel(seasonMonth, r.season_year)}</td>
+                          <td className="px-4 py-2 text-tm-text-2">{r.caps}</td>
+                          <td className="px-4 py-2 text-tm-text-2">{r.tries}</td>
+                          <td className="px-4 py-2 text-tm-text-2">{r.tackles_made}</td>
+                          <td className="px-4 py-2 text-tm-text-2">{r.training_sessions ? `${r.training_present}/${r.training_sessions}` : '—'}</td>
+                          <td className="px-4 py-2 text-right whitespace-nowrap">
+                            <button onClick={() => editPlayer(r)} className="text-tm-text-3 hover:text-tm-secondary p-1"><Pencil className="w-4 h-4" /></button>
+                            <button onClick={() => deletePlayer(r.id)} className="text-tm-text-3 hover:text-[#E05757] p-1"><Trash2 className="w-4 h-4" /></button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          </>
+        ) : (
+          <>
+            {/* Club form */}
+            <div className="bg-tm-surface border border-tm-border rounded-card p-5">
+              <div className="flex items-center justify-between mb-4">
+                <h2 className="font-semibold text-tm-text-1">{cForm.id ? 'Edit' : 'Add'} the club&apos;s season record</h2>
+                {cForm.id && <button onClick={() => setCForm(emptyClubForm(activeSeason))} className="text-xs text-tm-text-3 inline-flex items-center gap-1"><X className="w-3 h-3" /> Cancel edit</button>}
+              </div>
+              <div className="mb-4 max-w-xs">
+                <label className={labelCls}>Season</label>
+                <select value={cForm.season_year} onChange={(e) => setCForm({ ...cForm, season_year: parseInt(e.target.value, 10) })} className={inputCls}>
+                  {seasonYears.map((y) => <option key={y} value={y}>{seasonSpanLabel(seasonMonth, y)}</option>)}
+                </select>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-4">
+                {CLUB_METRICS.map((m) => (
+                  <div key={m.key as string}>
+                    <label className={labelCls}>{m.label}</label>
+                    <input type="number" min={0} value={(cForm as any)[m.key]} onChange={(e) => setCForm({ ...cForm, [m.key]: Math.max(0, parseInt(e.target.value || '0', 10)) })} className={inputCls} />
+                  </div>
+                ))}
+              </div>
+              <div className="mb-4">
+                <label className={labelCls}>Honours / trophies (optional)</label>
+                <input value={cForm.honours} onChange={(e) => setCForm({ ...cForm, honours: e.target.value })} placeholder="e.g. League champions, Cup runners-up" className={inputCls} />
+              </div>
+              <Button onClick={saveClub} disabled={savingC} icon={Save}>{savingC ? 'Saving…' : cForm.id ? 'Update record' : 'Save record'}</Button>
+            </div>
+
+            {/* Club list */}
+            <div className="bg-tm-surface border border-tm-border rounded-card overflow-hidden">
+              <div className="px-5 py-3 border-b border-tm-border text-sm font-semibold text-tm-text-1">Entered club records ({clubRows.length})</div>
+              {clubRows.length === 0 ? (
+                <div className="p-8 text-center text-tm-text-3 text-sm flex flex-col items-center gap-2"><Archive className="w-6 h-6" /> No legacy club records yet.</div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm">
+                    <thead><tr className="text-left text-xs text-tm-text-3 uppercase border-b border-tm-border">
+                      <th className="px-4 py-2">Season</th><th className="px-4 py-2">P</th><th className="px-4 py-2">W</th><th className="px-4 py-2">D</th><th className="px-4 py-2">L</th><th className="px-4 py-2">Honours</th><th className="px-4 py-2"></th>
+                    </tr></thead>
+                    <tbody>
+                      {clubRows.map((r) => (
+                        <tr key={r.id} className="border-b border-tm-border/50 hover:bg-tm-surface-hover">
+                          <td className="px-4 py-2 text-tm-text-1 font-medium">{seasonSpanLabel(seasonMonth, r.season_year)}</td>
+                          <td className="px-4 py-2 text-tm-text-2">{r.played}</td>
+                          <td className="px-4 py-2 text-success">{r.won}</td>
+                          <td className="px-4 py-2 text-tm-text-2">{r.drawn}</td>
+                          <td className="px-4 py-2 text-[#E05757]">{r.lost}</td>
+                          <td className="px-4 py-2 text-tm-text-2">{r.honours || '—'}</td>
+                          <td className="px-4 py-2 text-right whitespace-nowrap">
+                            <button onClick={() => editClub(r)} className="text-tm-text-3 hover:text-tm-secondary p-1"><Pencil className="w-4 h-4" /></button>
+                            <button onClick={() => deleteClub(r.id)} className="text-tm-text-3 hover:text-[#E05757] p-1"><Trash2 className="w-4 h-4" /></button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          </>
+        )}
+      </div>
+    </Layout>
+  )
+}

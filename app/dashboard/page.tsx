@@ -97,6 +97,8 @@ export default function DashboardPage() {
   // The squad this player belongs to (e.g. "Senior Men", "U19 Boys") — shown on
   // their dashboard profile for pride/identity.
   const [playerSquad, setPlayerSquad] = useState<{ name: string | null } | null>(null)
+  // Career (live all-time + legacy) vs this-season split for the stat cards.
+  const [careerSplit, setCareerSplit] = useState<{ career: any; season: any; hasLegacy: boolean } | null>(null)
   // The club's hype slogan, shown on the "You're Selected!" banner below.
   const [clubSlogan, setClubSlogan] = useState<string | null>(null)
   const [clubBadge, setClubBadge] = useState<string | null>(null)
@@ -600,6 +602,16 @@ export default function DashboardPage() {
     return () => { active = false }
   }, [])
 
+  // Career vs this-season split (includes legacy history) for the stat cards.
+  useEffect(() => {
+    let active = true
+    fetch('/api/players/career-stats')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => { if (active && d?.career) setCareerSplit({ career: d.career, season: d.season, hasLegacy: !!d.hasLegacy }) })
+      .catch(() => {})
+    return () => { active = false }
+  }, [])
+
   // Load the club's slogan for the "You're Selected!" banner. Isolated from
   // the main dashboard load so a failure here never blocks anything else.
   useEffect(() => {
@@ -1029,7 +1041,8 @@ export default function DashboardPage() {
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
             <StatCard
               title="Training Sessions Attended"
-              value={stats.trainingSessionsAttended}
+              value={careerSplit ? careerSplit.career.present : stats.trainingSessionsAttended}
+              description={careerSplit ? `${careerSplit.season.present} this season` : undefined}
               icon={Calendar}
               iconColor="bg-primary"
               iconTextColor="text-tm-on-secondary"
@@ -1037,7 +1050,8 @@ export default function DashboardPage() {
             />
             <StatCard
               title="Games Played"
-              value={stats.totalMatches}
+              value={careerSplit ? careerSplit.career.games : stats.totalMatches}
+              description={careerSplit ? `${careerSplit.season.games} this season${careerSplit.hasLegacy ? ' · incl. club history' : ''}` : undefined}
               icon={Trophy}
               iconColor="bg-secondary"
               iconTextColor="text-tm-on-secondary"
@@ -1045,7 +1059,8 @@ export default function DashboardPage() {
             />
             <StatCard
               title="Tries Scored"
-              value={stats.totalTries}
+              value={careerSplit ? careerSplit.career.tries : stats.totalTries}
+              description={careerSplit ? `${careerSplit.season.tries} this season` : undefined}
               icon={Target}
               iconColor="bg-success"
               iconTextColor="text-white"
@@ -1053,7 +1068,8 @@ export default function DashboardPage() {
             />
             <StatCard
               title="Tackles Made"
-              value={stats.totalTackles}
+              value={careerSplit ? careerSplit.career.tackles : stats.totalTackles}
+              description={careerSplit ? `${careerSplit.season.tackles} this season` : undefined}
               icon={Activity}
               iconColor="bg-info"
               iconTextColor="text-white"

@@ -6,7 +6,8 @@ import { createClient } from '@/lib/supabase/client'
 import { Button } from '@/components/ui'
 import { toast } from '@/lib/toast'
 import { seasonSpanLabel, getCurrentSeasonYear } from '@/lib/season'
-import { History, Trophy, Users, Save, Trash2, Pencil, X, AlertTriangle, Archive } from 'lucide-react'
+import LegacyImportModal from '@/components/LegacyImportModal'
+import { History, Trophy, Users, Save, Trash2, Pencil, X, AlertTriangle, Archive, Upload } from 'lucide-react'
 
 interface PlayerOption { user_id: string; name: string; player_number_display?: string | null }
 interface PlayerRow {
@@ -76,6 +77,7 @@ export default function LegacyDataPage() {
   const [cForm, setCForm] = useState(emptyClubForm(activeSeason))
   const [savingP, setSavingP] = useState(false)
   const [savingC, setSavingC] = useState(false)
+  const [showImport, setShowImport] = useState(false)
 
   const isEditor = user && (user.role === 'admin' || user.role === 'data_admin')
 
@@ -262,7 +264,10 @@ export default function LegacyDataPage() {
 
             {/* Player list */}
             <div className="bg-tm-surface border border-tm-border rounded-card overflow-hidden">
-              <div className="px-5 py-3 border-b border-tm-border text-sm font-semibold text-tm-text-1">Entered player records ({playerRows.length})</div>
+              <div className="px-5 py-3 border-b border-tm-border flex items-center justify-between">
+                <span className="text-sm font-semibold text-tm-text-1">Entered player records ({playerRows.length})</span>
+                <button onClick={() => setShowImport(true)} className="inline-flex items-center gap-1.5 text-sm text-tm-text-2 hover:text-tm-secondary"><Upload className="w-4 h-4" /> Import CSV</button>
+              </div>
               {playerRows.length === 0 ? (
                 <div className="p-8 text-center text-tm-text-3 text-sm flex flex-col items-center gap-2"><Archive className="w-6 h-6" /> No legacy player records yet.</div>
               ) : (
@@ -355,6 +360,16 @@ export default function LegacyDataPage() {
           </>
         )}
       </div>
+
+      {showImport && (
+        <LegacyImportModal
+          season={activeSeason}
+          seasonLabel={seasonSpanLabel(seasonMonth, activeSeason)}
+          players={players}
+          onClose={() => setShowImport(false)}
+          onImported={loadRows}
+        />
+      )}
     </Layout>
   )
 }

@@ -5,10 +5,11 @@ import Layout from '@/components/Layout'
 import { createClient } from '@/lib/supabase/client'
 import { Button } from '@/components/ui'
 import { toast } from '@/lib/toast'
+import { confirmUser } from '@/lib/confirm'
 import { seasonSpanLabel, getCurrentSeasonYear } from '@/lib/season'
 import LegacyImportModal from '@/components/LegacyImportModal'
 import LegacyScanModal from '@/components/LegacyScanModal'
-import { History, Trophy, Users, Save, Trash2, Pencil, X, AlertTriangle, Archive, Upload, ScanLine, CalendarDays } from 'lucide-react'
+import { History, Trophy, Users, Save, Trash2, Pencil, X, AlertTriangle, Archive, Upload, ScanLine, CalendarDays, Link2 as LinkIcon } from 'lucide-react'
 
 interface PlayerOption { user_id: string; name: string; player_number_display?: string | null }
 interface PlayerRow {
@@ -88,7 +89,7 @@ export default function LegacyDataPage() {
   const [loading, setLoading] = useState(true)
   const [tab, setTab] = useState<Tab>('players')
   const [seasonMonth, setSeasonMonth] = useState<string | null>(null)
-  const [activeSeason, setActiveSeason] = useState<number>(getCurrentSeasonYear(null))
+  const [activeSeason, setActiveSeason] = useState<number>(getCurrentSeasonYear(null) - 1)
   const [migrationNeeded, setMigrationNeeded] = useState(false)
 
   const [players, setPlayers] = useState<PlayerOption[]>([])
@@ -102,15 +103,18 @@ export default function LegacyDataPage() {
   const [savingP, setSavingP] = useState(false)
   const [savingC, setSavingC] = useState(false)
   const [savingM, setSavingM] = useState(false)
+  const [linkPreview, setLinkPreview] = useState<{ liveCaps: number; legacyCaps: number } | null>(null)
+  const [linkingRow, setLinkingRow] = useState<PlayerRow | null>(null)
   const [showImport, setShowImport] = useState(false)
   const [showScan, setShowScan] = useState(false)
 
   const isEditor = user && (user.role === 'admin' || user.role === 'data_admin')
 
-  // Season options: current season back 14 years, newest first.
-  const currentSeason = getCurrentSeasonYear(seasonMonth)
+  // Season options: PAST seasons only (strictly before the live season), newest
+  // first. Legacy never describes the current/live season — TeamMaster tracks it.
+  const liveSeason = getCurrentSeasonYear(seasonMonth)
   const seasonYears: number[] = []
-  for (let y = currentSeason; y >= currentSeason - 14; y--) seasonYears.push(y)
+  for (let y = liveSeason - 1; y >= liveSeason - 15; y--) seasonYears.push(y)
 
   const loadRows = useCallback(async () => {
     const [pRes, cRes, mRes] = await Promise.all([
@@ -136,10 +140,12 @@ export default function LegacyDataPage() {
       .from('club_settings').select('season_start_month')
       .order('updated_at', { ascending: false, nullsFirst: false }).limit(1).maybeSingle()
     setSeasonMonth(club?.season_start_month || null)
-    const cur = getCurrentSeasonYear(club?.season_start_month || null)
+    // Default to the most recent PAST season (live season minus one).
+    const cur = getCurrentSeasonYear(club?.season_start_month || null) - 1
     setActiveSeason(cur)
     setPForm(emptyPlayerForm(cur))
     setCForm(emptyClubForm(cur))
+    setMForm(emptyMatchForm(cur))
 
     try {
       const pr = await fetch('/api/admin/players').then((r) => r.json())
@@ -150,6 +156,20 @@ export default function LegacyDataPage() {
   }, [loadRows])
 
   useEffect(() => { init() }, [init])
+
+  // Reconciliation preview: when a real player is linked in the form, show how
+  // this legacy entry sits against their live total so the admin can sanity-check.
+  useEffect(() => {
+    if (!pForm.player_id) { setLinkPreview(null); return }
+    let cancelled = false
+    fetch(`/api/players/career-stats?playerId=${pForm.player_id}`).then((r) => r.json()).then((d) => {
+      if (cancelled || !d || d.error) return
+      const legacyCaps = d.legacy?.caps ?? 0
+      const careerGames = d.career?.games ?? 0
+      setLinkPreview({ liveCaps: Math.max(0, careerGames - legacyCaps), legacyCaps })
+    }).catch(() => {})
+    return () => { cancelled = true }
+  }, [pForm.player_id])
 
   // Keep the active season in sync with the forms (only when not editing an existing row).
   useEffect(() => {
@@ -190,8 +210,18 @@ export default function LegacyDataPage() {
     if (!mForm.opponent.trim()) { toast('Enter the opponent.', 'warning'); return }
     setSavingM(true)
     try {
-      const res = await fetch('/api/legacy/matches', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...mForm, opponent: mForm.opponent.trim() }) })
-      const j = await res.json()
+      const post = (allowDuplicate = false) => fetch('/api/legacy/matches', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...mForm, opponent: mForm.opponent.trim(), allowDuplicate }),
+      })
+      let res = await post()
+      let j = await res.json()
+      // Duplicate fixture — let the admin confirm it's a genuine second match, then force it.
+      if (!res.ok && j.code === 'duplicate') {
+        if (await confirmUser(`${j.error} Add it anyway?`, { confirmText: 'Add anyway' })) {
+          res = await post(true); j = await res.json()
+        } else { return }
+      }
       if (!res.ok) { toast(j.error || 'Could not save.', 'error'); return }
       toast(`Saved the past fixture vs ${mForm.opponent.trim()}.`, 'success')
       setMForm(emptyMatchForm(activeSeason))
@@ -202,6 +232,15 @@ export default function LegacyDataPage() {
     const res = await fetch(`/api/legacy/matches?id=${id}`, { method: 'DELETE' })
     if (res.ok) { toast('Removed.', 'success'); setMatchRows((r) => r.filter((x) => x.id !== id)) }
     else toast('Could not remove.', 'error')
+  }
+
+  async function linkRowToPlayer(rowId: string, playerId: string) {
+    const res = await fetch(`/api/legacy/player-stats/${rowId}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ player_id: playerId }) })
+    const j = await res.json().catch(() => ({}))
+    if (!res.ok) { toast(j.error || 'Could not link.', 'error'); return }
+    toast('Linked to player — their profile now shows this history.', 'success')
+    setLinkingRow(null)
+    await loadRows()
   }
 
   async function deletePlayer(id: string) {
@@ -297,6 +336,11 @@ export default function LegacyDataPage() {
                   </select>
                 </div>
               </div>
+              {linkPreview && (
+                <div className="mb-4 text-xs rounded-[6px] bg-tm-secondary/5 border border-tm-secondary/20 px-3 py-2 text-tm-text-2">
+                  This player currently shows <strong className="text-tm-text-1">{linkPreview.liveCaps + linkPreview.legacyCaps}</strong> career caps ({linkPreview.liveCaps} live + {linkPreview.legacyCaps} legacy). The caps you enter here are added to their legacy history for this season and shown on their profile — legacy never counts toward the live season.
+                </div>
+              )}
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3 mb-4">
                 {PLAYER_METRICS.map((m) => (
                   <div key={m.key as string}>
@@ -336,6 +380,7 @@ export default function LegacyDataPage() {
                           <td className="px-4 py-2 text-tm-text-2">{r.tackles_made}</td>
                           <td className="px-4 py-2 text-tm-text-2">{r.training_sessions ? `${r.training_present}/${r.training_sessions}` : '—'}</td>
                           <td className="px-4 py-2 text-right whitespace-nowrap">
+                            {!r.player_id && <button onClick={() => setLinkingRow(r)} className="text-xs text-tm-secondary hover:underline px-1 inline-flex items-center gap-1"><LinkIcon className="w-3.5 h-3.5" /> Link</button>}
                             <button onClick={() => editPlayer(r)} className="text-tm-text-3 hover:text-tm-secondary p-1"><Pencil className="w-4 h-4" /></button>
                             <button onClick={() => deletePlayer(r.id)} className="text-tm-text-3 hover:text-[#E05757] p-1"><Trash2 className="w-4 h-4" /></button>
                           </td>
@@ -512,6 +557,16 @@ export default function LegacyDataPage() {
         />
       )}
 
+      {linkingRow && (
+        <LinkPlayerModal
+          row={linkingRow}
+          players={players}
+          seasonLabel={seasonSpanLabel(seasonMonth, linkingRow.season_year)}
+          onClose={() => setLinkingRow(null)}
+          onLink={(playerId) => linkRowToPlayer(linkingRow.id, playerId)}
+        />
+      )}
+
       {showScan && (
         <LegacyScanModal
           season={activeSeason}
@@ -522,5 +577,43 @@ export default function LegacyDataPage() {
         />
       )}
     </Layout>
+  )
+}
+
+// Small picker to attach a name-only legacy row to a real player.
+function LinkPlayerModal({ row, players, seasonLabel, onClose, onLink }: {
+  row: PlayerRow; players: PlayerOption[]; seasonLabel: string
+  onClose: () => void; onLink: (playerId: string) => void
+}) {
+  const [q, setQ] = useState('')
+  const [selected, setSelected] = useState('')
+  const filtered = players.filter((p) => p.name.toLowerCase().includes(q.trim().toLowerCase())).slice(0, 40)
+  return (
+    <div className="fixed inset-0 z-[200] flex items-center justify-center bg-black/60 p-4" onClick={onClose}>
+      <div className="w-full max-w-md rounded-card bg-tm-surface border border-tm-border shadow-xl" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center justify-between px-5 py-4 border-b border-tm-border">
+          <h2 className="font-semibold text-tm-text-1 flex items-center gap-2"><LinkIcon className="w-5 h-5 text-tm-secondary" /> Link to a player</h2>
+          <button onClick={onClose} className="text-tm-text-3 hover:text-tm-text-1"><X className="w-5 h-5" /></button>
+        </div>
+        <div className="p-5 space-y-3">
+          <p className="text-sm text-tm-text-3">Attach <strong className="text-tm-text-1">{row.player_name}</strong>&apos;s {seasonLabel} legacy record to an existing player so it shows on their profile.</p>
+          <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search players…" className={inputCls} />
+          <div className="max-h-56 overflow-y-auto rounded-[6px] border border-tm-border divide-y divide-tm-border/50">
+            {filtered.length === 0 ? (
+              <div className="p-4 text-center text-sm text-tm-text-3">No matching players.</div>
+            ) : filtered.map((p) => (
+              <button key={p.user_id} onClick={() => setSelected(p.user_id)} className={`w-full text-left px-3 py-2 text-sm flex items-center justify-between ${selected === p.user_id ? 'bg-tm-secondary/15 text-tm-text-1' : 'text-tm-text-2 hover:bg-tm-surface-hover'}`}>
+                <span>{p.name}</span>
+                {p.player_number_display && <span className="text-xs text-tm-text-3">{p.player_number_display}</span>}
+              </button>
+            ))}
+          </div>
+          <div className="flex justify-end gap-2 pt-1">
+            <button onClick={onClose} className="px-4 py-2 text-sm text-tm-text-2 border border-tm-border rounded-[6px]">Cancel</button>
+            <button disabled={!selected} onClick={() => onLink(selected)} className="px-4 py-2 text-sm font-medium rounded-[6px] bg-tm-secondary text-tm-on-secondary disabled:opacity-50">Link</button>
+          </div>
+        </div>
+      </div>
+    </div>
   )
 }

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { createClient as createServiceClient } from '@supabase/supabase-js'
 import { isMissingLegacyTables } from '@/lib/legacyStats'
+import { getLiveSeasonYear, seasonBoundaryError, normalizeName } from '@/lib/legacyGuards'
 
 export const dynamic = 'force-dynamic'
 
@@ -59,6 +60,13 @@ export async function POST(request: NextRequest) {
     if (!player_name) return NextResponse.json({ error: 'Player name is required' }, { status: 400 })
     if (!Number.isFinite(season_year)) return NextResponse.json({ error: 'A valid season is required' }, { status: 400 })
 
+    // Boundary: legacy is only for past seasons (editing an existing row by id is exempt).
+    if (!body.id) {
+      const liveSeason = await getLiveSeasonYear(a.admin)
+      const boundaryErr = seasonBoundaryError(season_year, liveSeason)
+      if (boundaryErr) return NextResponse.json({ error: boundaryErr }, { status: 400 })
+    }
+
     const row: any = {
       player_id: body.player_id || null,
       player_name,
@@ -72,7 +80,10 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Sessions present cannot exceed total sessions' }, { status: 400 })
     }
 
-    // Find an existing row to update: explicit id, else the unique (player_id, season).
+    // Find an existing row to update so re-entry never piles up duplicates:
+    //  - explicit id (editing)
+    //  - linked player: the unique (player_id, season)
+    //  - name-only: an existing unlinked row with the same normalised name + season
     let existingId: string | null = body.id || null
     if (!existingId && row.player_id) {
       const { data: found } = await a.admin
@@ -82,6 +93,15 @@ export async function POST(request: NextRequest) {
         .eq('season_year', season_year)
         .maybeSingle()
       existingId = found?.id || null
+    }
+    if (!existingId && !row.player_id) {
+      const { data: sameSeason } = await a.admin
+        .from('legacy_player_season_stats')
+        .select('id, player_name, player_id')
+        .eq('season_year', season_year)
+        .is('player_id', null)
+      const match = (sameSeason || []).find((r: any) => normalizeName(r.player_name) === normalizeName(player_name))
+      existingId = match?.id || null
     }
 
     if (existingId) {

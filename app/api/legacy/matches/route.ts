@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { createClient as createServiceClient } from '@supabase/supabase-js'
+import { getLiveSeasonYear, seasonBoundaryError, normalizeName } from '@/lib/legacyGuards'
 
 export const dynamic = 'force-dynamic'
 
@@ -61,6 +62,44 @@ export async function POST(request: NextRequest) {
     const tournament_type = TOURNAMENTS.includes(body.tournament_type) ? body.tournament_type : 'friendly'
     const result = RESULTS.includes(body.result) ? body.result : null
     const season_year = Number.isFinite(parseInt(body.season_year, 10)) ? parseInt(body.season_year, 10) : null
+
+    // Boundary: a past fixture must belong to a season before the live one, and
+    // its date must fall before today (never a future/live-season match).
+    const liveSeason = await getLiveSeasonYear(a.admin)
+    if (season_year == null) return NextResponse.json({ error: 'A valid season is required' }, { status: 400 })
+    const boundaryErr = seasonBoundaryError(season_year, liveSeason)
+    if (boundaryErr) return NextResponse.json({ error: boundaryErr }, { status: 400 })
+    if (new Date(match_date) > new Date()) {
+      return NextResponse.json({ error: 'A past fixture cannot have a future date.' }, { status: 400 })
+    }
+
+    // One-method-per-season: block if this season already has a club-record baseline.
+    try {
+      const { count } = await a.admin
+        .from('legacy_club_season_stats').select('id', { count: 'exact', head: true })
+        .eq('season_year', season_year)
+      if ((count || 0) > 0) {
+        return NextResponse.json({
+          error: `This season already has a Club record baseline entered. Enter past fixtures OR the baseline for a season, not both — delete the baseline first if you want detailed fixtures.`,
+          code: 'method_conflict',
+        }, { status: 409 })
+      }
+    } catch { /* legacy_club_season_stats may be absent pre-070; skip */ }
+
+    // Duplicate detection: same date + opponent already entered. The client can
+    // re-send with allowDuplicate:true after confirming (e.g. a genuine double-header).
+    if (!body.allowDuplicate) {
+      const { data: sameDay } = await a.admin
+        .from('matches').select('id, opponent')
+        .eq('source', 'legacy').eq('match_date', match_date)
+      const dup = (sameDay || []).find((m: any) => normalizeName(m.opponent) === normalizeName(opponent))
+      if (dup) {
+        return NextResponse.json({
+          error: `A past fixture vs ${opponent} on ${match_date} is already entered.`,
+          code: 'duplicate',
+        }, { status: 409 })
+      }
+    }
 
     const payload: any = {
       match_date, opponent, tournament_type,

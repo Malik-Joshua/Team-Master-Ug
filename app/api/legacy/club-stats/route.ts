@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { createClient as createServiceClient } from '@supabase/supabase-js'
 import { isMissingLegacyTables } from '@/lib/legacyStats'
+import { getLiveSeasonYear, seasonBoundaryError } from '@/lib/legacyGuards'
 
 export const dynamic = 'force-dynamic'
 
@@ -48,6 +49,25 @@ export async function POST(request: NextRequest) {
     const body = await request.json()
     const season_year = parseInt(body.season_year, 10)
     if (!Number.isFinite(season_year)) return NextResponse.json({ error: 'A valid season is required' }, { status: 400 })
+
+    // Boundary: legacy only for past seasons.
+    const liveSeason = await getLiveSeasonYear(a.admin)
+    const boundaryErr = seasonBoundaryError(season_year, liveSeason)
+    if (boundaryErr) return NextResponse.json({ error: boundaryErr }, { status: 400 })
+
+    // One-method-per-season: a season carried as detailed past fixtures must not
+    // ALSO get a summary baseline, or its W/L/D would be counted twice.
+    try {
+      const { count } = await a.admin
+        .from('matches').select('id', { count: 'exact', head: true })
+        .eq('source', 'legacy').eq('season_year', season_year)
+      if ((count || 0) > 0) {
+        return NextResponse.json({
+          error: `This season already has ${count} past fixture${count === 1 ? '' : 's'} entered. Use the Past fixtures tab for it, or delete those fixtures first — don't enter both, or the record would be double-counted.`,
+          code: 'method_conflict',
+        }, { status: 409 })
+      }
+    } catch { /* matches.source/season_year may not exist pre-070; skip the check */ }
 
     const row: any = {
       season_year,

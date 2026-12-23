@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState, useCallback } from 'react'
+import { confirmUser } from '@/lib/confirm'
 import { toast } from '@/lib/toast'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
@@ -1116,7 +1117,7 @@ export default function DataAdminDashboard() {
   }
 
   const handleDeleteTournament = async (id: string) => {
-    if (!confirm('Delete this tournament and all its games/stats? This cannot be undone.')) return
+    if (!await confirmUser('Delete this tournament and all its games/stats? This cannot be undone.')) return
     try {
       const res = await fetch(`/api/tournaments/${id}`, { method: 'DELETE' })
       if (!res.ok) { const d = await res.json().catch(() => ({})); throw new Error(d.error || 'Delete failed') }

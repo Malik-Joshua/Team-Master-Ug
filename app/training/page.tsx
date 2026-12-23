@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState, useCallback, useRef } from 'react'
+import { confirmUser } from '@/lib/confirm'
 import { toast } from '@/lib/toast'
 import Layout from '@/components/Layout'
 import { Calendar, Users, Save, Download, Plus, Clock, MapPin, FileText, X, Upload, Activity, ChevronDown, FileSpreadsheet, Trash2, CheckCircle2, AlertCircle, UserCheck, Search } from 'lucide-react'
@@ -1236,7 +1237,7 @@ export default function TrainingPage() {
   }
 
   const handleDeleteSession = async (sessionId: string) => {
-    if (!confirm('Are you sure you want to delete this training session? This will also remove all attendance records for this session.')) {
+    if (!await confirmUser('Are you sure you want to delete this training session? This will also remove all attendance records for this session.')) {
       return
     }
 

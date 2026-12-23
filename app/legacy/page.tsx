@@ -8,7 +8,7 @@ import { toast } from '@/lib/toast'
 import { seasonSpanLabel, getCurrentSeasonYear } from '@/lib/season'
 import LegacyImportModal from '@/components/LegacyImportModal'
 import LegacyScanModal from '@/components/LegacyScanModal'
-import { History, Trophy, Users, Save, Trash2, Pencil, X, AlertTriangle, Archive, Upload, ScanLine } from 'lucide-react'
+import { History, Trophy, Users, Save, Trash2, Pencil, X, AlertTriangle, Archive, Upload, ScanLine, CalendarDays } from 'lucide-react'
 
 interface PlayerOption { user_id: string; name: string; player_number_display?: string | null }
 interface PlayerRow {
@@ -22,8 +22,25 @@ interface ClubRow {
   points_for: number; points_against: number; tries_for: number; tries_against: number
   honours: string | null; notes: string | null
 }
+interface MatchRow {
+  id: string; match_date: string; opponent: string; tournament_type: string; venue: string | null
+  result: string | null; score_our_team: number; score_opponent: number; season_year: number | null; notes: string | null
+}
 
-type Tab = 'players' | 'club'
+type Tab = 'players' | 'club' | 'fixtures'
+
+const TOURNAMENT_OPTS = [
+  { value: 'league', label: 'League' },
+  { value: 'uganda_cup', label: 'Uganda Cup' },
+  { value: 'sevens', label: 'Sevens' },
+  { value: 'friendly', label: 'Friendly' },
+]
+const RESULT_OPTS = [
+  { value: '', label: '—' },
+  { value: 'win', label: 'Win' },
+  { value: 'loss', label: 'Loss' },
+  { value: 'draw', label: 'Draw' },
+]
 
 const PLAYER_METRICS: { key: keyof PlayerRow; label: string }[] = [
   { key: 'caps', label: 'Caps' },
@@ -58,6 +75,10 @@ const emptyClubForm = (season: number) => ({
   id: '', season_year: season, played: 0, won: 0, drawn: 0, lost: 0,
   points_for: 0, points_against: 0, tries_for: 0, tries_against: 0, honours: '', notes: '',
 })
+const emptyMatchForm = (season: number) => ({
+  id: '', match_date: '', opponent: '', tournament_type: 'league', venue: '',
+  result: '', score_our_team: 0, score_opponent: 0, season_year: season, notes: '',
+})
 
 const inputCls = 'w-full rounded-[6px] bg-tm-surface border border-tm-border px-3 py-2 text-sm text-tm-text-1 focus:border-tm-secondary focus:outline-none'
 const labelCls = 'block text-xs font-semibold text-tm-text-3 uppercase mb-1'
@@ -73,11 +94,14 @@ export default function LegacyDataPage() {
   const [players, setPlayers] = useState<PlayerOption[]>([])
   const [playerRows, setPlayerRows] = useState<PlayerRow[]>([])
   const [clubRows, setClubRows] = useState<ClubRow[]>([])
+  const [matchRows, setMatchRows] = useState<MatchRow[]>([])
 
   const [pForm, setPForm] = useState(emptyPlayerForm(activeSeason))
   const [cForm, setCForm] = useState(emptyClubForm(activeSeason))
+  const [mForm, setMForm] = useState(emptyMatchForm(activeSeason))
   const [savingP, setSavingP] = useState(false)
   const [savingC, setSavingC] = useState(false)
+  const [savingM, setSavingM] = useState(false)
   const [showImport, setShowImport] = useState(false)
   const [showScan, setShowScan] = useState(false)
 
@@ -89,13 +113,15 @@ export default function LegacyDataPage() {
   for (let y = currentSeason; y >= currentSeason - 14; y--) seasonYears.push(y)
 
   const loadRows = useCallback(async () => {
-    const [pRes, cRes] = await Promise.all([
+    const [pRes, cRes, mRes] = await Promise.all([
       fetch('/api/legacy/player-stats').then((r) => r.json()).catch(() => ({ rows: [] })),
       fetch('/api/legacy/club-stats').then((r) => r.json()).catch(() => ({ rows: [] })),
+      fetch('/api/legacy/matches').then((r) => r.json()).catch(() => ({ rows: [] })),
     ])
-    if (pRes.migrationRequired || cRes.migrationRequired) setMigrationNeeded(true)
+    if (pRes.migrationRequired || cRes.migrationRequired || mRes.migrationRequired) setMigrationNeeded(true)
     setPlayerRows(pRes.rows || [])
     setClubRows(cRes.rows || [])
+    setMatchRows(mRes.rows || [])
   }, [])
 
   const init = useCallback(async () => {
@@ -129,6 +155,7 @@ export default function LegacyDataPage() {
   useEffect(() => {
     setPForm((f) => (f.id ? f : { ...f, season_year: activeSeason }))
     setCForm((f) => (f.id ? f : { ...f, season_year: activeSeason }))
+    setMForm((f) => (f.id ? f : { ...f, season_year: activeSeason }))
   }, [activeSeason])
 
   async function savePlayer() {
@@ -156,6 +183,25 @@ export default function LegacyDataPage() {
       setCForm(emptyClubForm(activeSeason))
       await loadRows()
     } finally { setSavingC(false) }
+  }
+
+  async function saveMatch() {
+    if (!mForm.match_date) { toast('Pick the match date.', 'warning'); return }
+    if (!mForm.opponent.trim()) { toast('Enter the opponent.', 'warning'); return }
+    setSavingM(true)
+    try {
+      const res = await fetch('/api/legacy/matches', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...mForm, opponent: mForm.opponent.trim() }) })
+      const j = await res.json()
+      if (!res.ok) { toast(j.error || 'Could not save.', 'error'); return }
+      toast(`Saved the past fixture vs ${mForm.opponent.trim()}.`, 'success')
+      setMForm(emptyMatchForm(activeSeason))
+      await loadRows()
+    } finally { setSavingM(false) }
+  }
+  async function deleteMatch(id: string) {
+    const res = await fetch(`/api/legacy/matches?id=${id}`, { method: 'DELETE' })
+    if (res.ok) { toast('Removed.', 'success'); setMatchRows((r) => r.filter((x) => x.id !== id)) }
+    else toast('Could not remove.', 'error')
   }
 
   async function deletePlayer(id: string) {
@@ -219,6 +265,7 @@ export default function LegacyDataPage() {
           <div className="flex items-center gap-1 rounded-[8px] bg-tm-surface-hover p-1">
             <button onClick={() => setTab('players')} className={`px-3 py-1.5 rounded-[6px] text-sm font-medium inline-flex items-center gap-1.5 ${tab === 'players' ? 'bg-tm-secondary text-tm-on-secondary' : 'text-tm-text-2'}`}><Users className="w-4 h-4" /> Player stats</button>
             <button onClick={() => setTab('club')} className={`px-3 py-1.5 rounded-[6px] text-sm font-medium inline-flex items-center gap-1.5 ${tab === 'club' ? 'bg-tm-secondary text-tm-on-secondary' : 'text-tm-text-2'}`}><Trophy className="w-4 h-4" /> Club record</button>
+            <button onClick={() => setTab('fixtures')} className={`px-3 py-1.5 rounded-[6px] text-sm font-medium inline-flex items-center gap-1.5 ${tab === 'fixtures' ? 'bg-tm-secondary text-tm-on-secondary' : 'text-tm-text-2'}`}><CalendarDays className="w-4 h-4" /> Past fixtures</button>
           </div>
           <button onClick={() => setShowScan(true)} className="ml-auto inline-flex items-center gap-1.5 rounded-[6px] border border-tm-secondary/40 text-tm-secondary px-3 py-1.5 text-sm font-medium hover:bg-tm-secondary/10"><ScanLine className="w-4 h-4" /> Scan a document (AI)</button>
         </div>
@@ -300,7 +347,7 @@ export default function LegacyDataPage() {
               )}
             </div>
           </>
-        ) : (
+        ) : tab === 'club' ? (
           <>
             {/* Club form */}
             <div className="bg-tm-surface border border-tm-border rounded-card p-5">
@@ -352,6 +399,97 @@ export default function LegacyDataPage() {
                           <td className="px-4 py-2 text-right whitespace-nowrap">
                             <button onClick={() => editClub(r)} className="text-tm-text-3 hover:text-tm-secondary p-1"><Pencil className="w-4 h-4" /></button>
                             <button onClick={() => deleteClub(r.id)} className="text-tm-text-3 hover:text-[#E05757] p-1"><Trash2 className="w-4 h-4" /></button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          </>
+        ) : (
+          <>
+            {/* Past fixtures (detailed Model B) — real match rows flagged legacy,
+                so they flow into the club's all-time record and fixtures history. */}
+            <div className="flex items-start gap-3 rounded-card border border-tm-secondary/25 bg-tm-secondary/5 px-4 py-3 text-sm text-tm-text-2">
+              <CalendarDays className="w-5 h-5 text-tm-secondary flex-shrink-0 mt-0.5" />
+              <div>Add individual past matches with their results. These become real fixtures tagged as history, so they count toward the club&apos;s all-time record and show in the fixtures list. <strong className="text-tm-text-1">Use this instead of the Club record baseline for a season — not both</strong>, or that season would be counted twice.</div>
+            </div>
+
+            {/* Fixture form */}
+            <div className="bg-tm-surface border border-tm-border rounded-card p-5">
+              <div className="flex items-center justify-between mb-4">
+                <h2 className="font-semibold text-tm-text-1">Add a past fixture</h2>
+                {mForm.id === '' ? null : <button onClick={() => setMForm(emptyMatchForm(activeSeason))} className="text-xs text-tm-text-3 inline-flex items-center gap-1"><X className="w-3 h-3" /> Cancel</button>}
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-4">
+                <div>
+                  <label className={labelCls}>Match date</label>
+                  <input type="date" value={mForm.match_date} onChange={(e) => setMForm({ ...mForm, match_date: e.target.value })} className={inputCls} />
+                </div>
+                <div>
+                  <label className={labelCls}>Opponent</label>
+                  <input value={mForm.opponent} onChange={(e) => setMForm({ ...mForm, opponent: e.target.value })} placeholder="e.g. Kobs RFC" className={inputCls} />
+                </div>
+                <div>
+                  <label className={labelCls}>Competition</label>
+                  <select value={mForm.tournament_type} onChange={(e) => setMForm({ ...mForm, tournament_type: e.target.value })} className={inputCls}>
+                    {TOURNAMENT_OPTS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+                  </select>
+                </div>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3 mb-4">
+                <div>
+                  <label className={labelCls}>Result</label>
+                  <select value={mForm.result} onChange={(e) => setMForm({ ...mForm, result: e.target.value })} className={inputCls}>
+                    {RESULT_OPTS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label className={labelCls}>Our score</label>
+                  <input type="number" min={0} value={mForm.score_our_team} onChange={(e) => setMForm({ ...mForm, score_our_team: Math.max(0, parseInt(e.target.value || '0', 10)) })} className={inputCls} />
+                </div>
+                <div>
+                  <label className={labelCls}>Their score</label>
+                  <input type="number" min={0} value={mForm.score_opponent} onChange={(e) => setMForm({ ...mForm, score_opponent: Math.max(0, parseInt(e.target.value || '0', 10)) })} className={inputCls} />
+                </div>
+                <div>
+                  <label className={labelCls}>Venue (optional)</label>
+                  <input value={mForm.venue} onChange={(e) => setMForm({ ...mForm, venue: e.target.value })} placeholder="Home / away / ground" className={inputCls} />
+                </div>
+                <div>
+                  <label className={labelCls}>Season</label>
+                  <select value={mForm.season_year} onChange={(e) => setMForm({ ...mForm, season_year: parseInt(e.target.value, 10) })} className={inputCls}>
+                    {seasonYears.map((y) => <option key={y} value={y}>{seasonSpanLabel(seasonMonth, y)}</option>)}
+                  </select>
+                </div>
+              </div>
+              <Button onClick={saveMatch} disabled={savingM} icon={Save}>{savingM ? 'Saving…' : 'Save fixture'}</Button>
+            </div>
+
+            {/* Fixture list */}
+            <div className="bg-tm-surface border border-tm-border rounded-card overflow-hidden">
+              <div className="px-5 py-3 border-b border-tm-border text-sm font-semibold text-tm-text-1">Past fixtures ({matchRows.length})</div>
+              {matchRows.length === 0 ? (
+                <div className="p-8 text-center text-tm-text-3 text-sm flex flex-col items-center gap-2"><Archive className="w-6 h-6" /> No past fixtures entered yet.</div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm">
+                    <thead><tr className="text-left text-xs text-tm-text-3 uppercase border-b border-tm-border">
+                      <th className="px-4 py-2">Date</th><th className="px-4 py-2">Opponent</th><th className="px-4 py-2">Comp.</th><th className="px-4 py-2">Result</th><th className="px-4 py-2">Score</th><th className="px-4 py-2">Season</th><th className="px-4 py-2"></th>
+                    </tr></thead>
+                    <tbody>
+                      {matchRows.map((r) => (
+                        <tr key={r.id} className="border-b border-tm-border/50 hover:bg-tm-surface-hover">
+                          <td className="px-4 py-2 text-tm-text-2 whitespace-nowrap">{r.match_date}</td>
+                          <td className="px-4 py-2 text-tm-text-1 font-medium">{r.opponent}</td>
+                          <td className="px-4 py-2 text-tm-text-2 capitalize">{(r.tournament_type || '').replace('_', ' ')}</td>
+                          <td className={`px-4 py-2 font-medium ${r.result === 'win' ? 'text-success' : r.result === 'loss' ? 'text-[#E05757]' : 'text-tm-text-2'}`}>{r.result ? r.result.charAt(0).toUpperCase() + r.result.slice(1) : '—'}</td>
+                          <td className="px-4 py-2 text-tm-text-2">{r.score_our_team}–{r.score_opponent}</td>
+                          <td className="px-4 py-2 text-tm-text-2">{r.season_year ? seasonSpanLabel(seasonMonth, r.season_year) : '—'}</td>
+                          <td className="px-4 py-2 text-right whitespace-nowrap">
+                            <button onClick={() => deleteMatch(r.id)} className="text-tm-text-3 hover:text-[#E05757] p-1"><Trash2 className="w-4 h-4" /></button>
                           </td>
                         </tr>
                       ))}

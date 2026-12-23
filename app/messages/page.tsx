@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState, useCallback, useRef } from 'react'
+import { confirmUser } from '@/lib/confirm'
 import { toast } from '@/lib/toast'
 import Layout from '@/components/Layout'
 import { MessageSquare, Send, User, Mail, Clock, X, Trash2, Reply, RotateCcw, MessagesSquare } from 'lucide-react'
@@ -694,7 +695,7 @@ export default function MessagesPage() {
   const deleteMessage = async (messageId: string, e: React.MouseEvent) => {
     e.stopPropagation() // Prevent opening the message modal
     
-    if (!confirm('Are you sure you want to delete this message?')) {
+    if (!await confirmUser('Are you sure you want to delete this message?')) {
       return
     }
 
@@ -753,7 +754,7 @@ export default function MessagesPage() {
       (m) => m.sender_id === counterpartId || (m.recipient_id === counterpartId && m.is_sent)
     )
     if (convo.length === 0) return
-    if (!confirm(`Delete the entire conversation with ${counterpartName}? This removes ${convo.length} message${convo.length === 1 ? '' : 's'} and cannot be undone.`)) return
+    if (!await confirmUser(`Delete the entire conversation with ${counterpartName}? This removes ${convo.length} message${convo.length === 1 ? '' : 's'} and cannot be undone.`)) return
     setDeletingConversation(true)
     try {
       await Promise.all(
@@ -2945,8 +2946,8 @@ export default function MessagesPage() {
               <div className="p-6 border-t border-tm-border flex flex-wrap justify-between items-center gap-2">
                 <div className="flex flex-wrap items-center gap-2">
                   <button
-                    onClick={() => {
-                      if (selectedMessage && confirm('Delete this message?')) {
+                    onClick={async () => {
+                      if (selectedMessage && await confirmUser('Delete this message?')) {
                         deleteMessage(selectedMessage.id, new MouseEvent('click') as any)
                       }
                     }}

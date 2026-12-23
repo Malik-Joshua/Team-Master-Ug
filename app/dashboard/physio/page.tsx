@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState, useCallback } from 'react'
+import { confirmUser } from '@/lib/confirm'
 import { toast } from '@/lib/toast'
 import Layout from '@/components/Layout'
 import StatCard from '@/components/StatCard'
@@ -558,7 +559,7 @@ export default function PhysioDashboard() {
       toast('Only the physio and team manager can clear injuries')
       return
     }
-    if (!confirm('Are you sure you want to clear this injury?')) return
+    if (!await confirmUser('Are you sure you want to clear this injury?')) return
 
     try {
       const supabase = createClient()

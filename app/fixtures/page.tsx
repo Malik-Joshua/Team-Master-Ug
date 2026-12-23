@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState, useCallback, useRef } from 'react'
+import { confirmUser } from '@/lib/confirm'
 import { toast } from '@/lib/toast'
 import { useRouter } from 'next/navigation'
 import Layout from '@/components/Layout'
@@ -791,7 +792,7 @@ export default function FixturesPage() {
   // coach can start from it and tweak. Players no longer available are skipped.
   const applyPreviousSquad = async (sourceMatchId: string) => {
     if (!sourceMatchId) return
-    if (teamSelections.size > 0 && !confirm('Replace your current selection with this previous squad? You can still make changes before saving.')) {
+    if (teamSelections.size > 0 && !await confirmUser('Replace your current selection with this previous squad? You can still make changes before saving.')) {
       return
     }
     setApplyingSquad(true)
@@ -835,7 +836,7 @@ export default function FixturesPage() {
   // Delete the whole saved squad for the current match and reopen an empty roster.
   const handleDeleteSquad = async () => {
     if (!selectedMatchId) return
-    if (!confirm('Delete the entire selected squad for this fixture and start over? This cannot be undone.')) {
+    if (!await confirmUser('Delete the entire selected squad for this fixture and start over? This cannot be undone.')) {
       return
     }
     setDeletingSquad(true)
@@ -1158,7 +1159,7 @@ export default function FixturesPage() {
   }
 
   const handleDeleteFixture = async (matchId: string) => {
-    if (!confirm('Delete this fixture? This will remove team selections, match stats, and staff attendance for this match.')) {
+    if (!await confirmUser('Delete this fixture? This will remove team selections, match stats, and staff attendance for this match.')) {
       return
     }
 
@@ -3183,8 +3184,8 @@ export default function FixturesPage() {
                                   list gets over-populated with completed
                                   weekends. Recoverable via "Show hidden". */}
                               <button
-                                onClick={() => {
-                                  if (confirm(`Hide the fixture vs "${match.opponent}" from your view? The match and its stats stay in the database — you can restore it from "Show hidden".`)) {
+                                onClick={async () => {
+                                  if (await confirmUser(`Hide the fixture vs "${match.opponent}" from your view? The match and its stats stay in the database — you can restore it from "Show hidden".`)) {
                                     handleHideSummary(match.id)
                                   }
                                 }}
@@ -4171,8 +4172,8 @@ export default function FixturesPage() {
                           {/* Soft-hide button — declutters the summaries list.
                               Never destructive; recoverable via "Show hidden". */}
                           <button
-                            onClick={() => {
-                              if (confirm(`Hide the summary for "vs ${summary.opponent}" from your view? The match and its stats stay in the database — you can restore it from "Show hidden".`)) {
+                            onClick={async () => {
+                              if (await confirmUser(`Hide the summary for "vs ${summary.opponent}" from your view? The match and its stats stay in the database — you can restore it from "Show hidden".`)) {
                                 handleHideSummary(summary.matchId)
                               }
                             }}

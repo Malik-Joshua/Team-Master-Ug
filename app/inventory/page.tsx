@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState, useCallback } from 'react'
+import { confirmUser } from '@/lib/confirm'
 import { toast } from '@/lib/toast'
 import Layout from '@/components/Layout'
 import StatCard from '@/components/StatCard'
@@ -197,7 +198,7 @@ export default function InventoryPage() {
   }
 
   const handleDeleteItem = async (itemId: string) => {
-    if (!confirm('Delete this item type? This also permanently removes its batch and transaction history.')) return
+    if (!await confirmUser('Delete this item type? This also permanently removes its batch and transaction history.')) return
     try {
       const res = await fetch(`/api/inventory/${itemId}`, { method: 'DELETE' })
       const data = await res.json()

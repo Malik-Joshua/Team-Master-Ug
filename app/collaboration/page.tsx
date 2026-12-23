@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { confirmUser } from '@/lib/confirm'
 import { toast } from '@/lib/toast'
 import Layout from '@/components/Layout'
 import RefreshButton from '@/components/RefreshButton'
@@ -182,7 +183,7 @@ export default function CollaborationPage() {
   }
 
   const deleteComment = async (id: string) => {
-    if (!confirm('Delete this comment?')) return
+    if (!await confirmUser('Delete this comment?')) return
     setBusy(`del:${id}`)
     try {
       await fetch(`/api/collaboration/comments?id=${id}`, { method: 'DELETE' })

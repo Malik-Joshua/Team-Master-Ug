@@ -2,6 +2,7 @@ import type { Metadata } from 'next'
 import { Inter } from 'next/font/google'
 import './globals.css'
 import ToastHost from '@/components/ToastHost'
+import ConfirmHost from '@/components/ConfirmHost'
 
 const inter = Inter({ subsets: ['latin'] })
 
@@ -20,6 +21,7 @@ export default function RootLayout({
       <body className={`${inter.className} bg-tm-bg`}>
         {children}
         <ToastHost />
+        <ConfirmHost />
       </body>
     </html>
   )

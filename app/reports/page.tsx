@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState, useCallback } from 'react'
+import { confirmUser } from '@/lib/confirm'
 import { toast } from '@/lib/toast'
 import Layout from '@/components/Layout'
 import StatCard from '@/components/StatCard'
@@ -1579,7 +1580,7 @@ export default function ReportsPage() {
   }
 
   const handleDeleteReport = async (reportId: string) => {
-    if (!confirm('Are you sure you want to delete this report?')) {
+    if (!await confirmUser('Are you sure you want to delete this report?')) {
       return
     }
 
@@ -1605,7 +1606,7 @@ export default function ReportsPage() {
   }
 
   const handleClearAllReports = async () => {
-    if (!confirm('Are you sure you want to delete all reports? This action cannot be undone.')) {
+    if (!await confirmUser('Are you sure you want to delete all reports? This action cannot be undone.')) {
       return
     }
 

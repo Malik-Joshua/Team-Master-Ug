@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState, useCallback } from 'react'
+import { confirmUser } from '@/lib/confirm'
 import { toast } from '@/lib/toast'
 import Layout from '@/components/Layout'
 import StatCard from '@/components/StatCard'
@@ -527,7 +528,7 @@ export default function PerformancePage() {
 
   // Handle delete resource
   const handleDeleteResource = async (id: string) => {
-    if (!confirm('Are you sure you want to delete this resource?')) return
+    if (!await confirmUser('Are you sure you want to delete this resource?')) return
 
     try {
       const response = await fetch(`/api/performance-resources/${id}`, {

@@ -9,7 +9,7 @@ import { confirmUser } from '@/lib/confirm'
 import { seasonSpanLabel, getCurrentSeasonYear } from '@/lib/season'
 import LegacyImportModal from '@/components/LegacyImportModal'
 import LegacyScanModal from '@/components/LegacyScanModal'
-import { History, Trophy, Users, Save, Trash2, Pencil, X, AlertTriangle, Archive, Upload, ScanLine, CalendarDays, Link2 as LinkIcon } from 'lucide-react'
+import { History, Trophy, Users, Save, Trash2, Pencil, X, AlertTriangle, Archive, Upload, ScanLine, CalendarDays, Link2 as LinkIcon, Eye, Search } from 'lucide-react'
 
 interface PlayerOption { user_id: string; name: string; player_number_display?: string | null }
 interface PlayerRow {
@@ -108,13 +108,23 @@ export default function LegacyDataPage() {
   const [showImport, setShowImport] = useState(false)
   const [showScan, setShowScan] = useState(false)
 
-  const isEditor = user && (user.role === 'admin' || user.role === 'data_admin')
+  // Data Admin enters/edits; Admin + coaches view only.
+  const canWrite = user && user.role === 'data_admin'
+  const canView = user && ['admin', 'data_admin', 'coach', 'asst_coach'].includes(user.role)
+  const isCoach = user && (user.role === 'coach' || user.role === 'asst_coach')
+  const [search, setSearch] = useState('')
 
   // Season options: PAST seasons only (strictly before the live season), newest
   // first. Legacy never describes the current/live season — TeamMaster tracks it.
   const liveSeason = getCurrentSeasonYear(seasonMonth)
   const seasonYears: number[] = []
   for (let y = liveSeason - 1; y >= liveSeason - 15; y--) seasonYears.push(y)
+
+  // Search-within-category (the tabs are the categories).
+  const sq = search.trim().toLowerCase()
+  const playerRowsF = sq ? playerRows.filter((r) => r.player_name.toLowerCase().includes(sq)) : playerRows
+  const clubRowsF = sq ? clubRows.filter((r) => seasonSpanLabel(seasonMonth, r.season_year).toLowerCase().includes(sq) || (r.honours || '').toLowerCase().includes(sq)) : clubRows
+  const matchRowsF = sq ? matchRows.filter((r) => r.opponent.toLowerCase().includes(sq) || (r.tournament_type || '').replace('_', ' ').toLowerCase().includes(sq)) : matchRows
 
   const loadRows = useCallback(async () => {
     const [pRes, cRes, mRes] = await Promise.all([
@@ -134,7 +144,7 @@ export default function LegacyDataPage() {
     if (!authUser) { setLoading(false); return }
     const { data: profile } = await supabase.from('user_profiles').select('role, name').eq('user_id', authUser.id).single()
     setUser({ ...authUser, role: profile?.role, name: profile?.name })
-    if (!profile || !['admin', 'data_admin'].includes(profile.role)) { setLoading(false); return }
+    if (!profile || !['admin', 'data_admin', 'coach', 'asst_coach'].includes(profile.role)) { setLoading(false); return }
 
     const { data: club } = await supabase
       .from('club_settings').select('season_start_month')
@@ -266,13 +276,13 @@ export default function LegacyDataPage() {
   if (loading) {
     return <Layout pageTitle="Legacy data"><div className="p-8 text-center text-tm-text-3">Loading…</div></Layout>
   }
-  if (!isEditor) {
+  if (!canView) {
     return (
       <Layout pageTitle="Legacy data">
         <div className="max-w-xl mx-auto mt-10 bg-tm-surface border border-tm-border rounded-card p-6 text-center">
           <History className="w-8 h-8 text-tm-text-3 mx-auto mb-3" />
-          <h2 className="text-lg font-semibold text-tm-text-1 mb-1">Admins only</h2>
-          <p className="text-sm text-tm-text-3">Legacy data entry is available to admins and data admins.</p>
+          <h2 className="text-lg font-semibold text-tm-text-1 mb-1">No access</h2>
+          <p className="text-sm text-tm-text-3">Legacy data is available to the data admin, admins and coaches.</p>
         </div>
       </Layout>
     )
@@ -282,11 +292,17 @@ export default function LegacyDataPage() {
     <Layout pageTitle="Legacy data">
       <div className="space-y-6">
         <div>
-          <h1 className="text-2xl font-bold text-tm-text-1 flex items-center gap-2"><History className="w-6 h-6 text-tm-secondary" /> Legacy data</h1>
-          <p className="text-sm text-tm-text-3 mt-1">Carry your club&apos;s past history into TeamMaster so stats reflect the real totals — not just what&apos;s tracked since you started. Enter it per season; it&apos;s added on top of live data.</p>
+          <h1 className="text-2xl font-bold text-tm-text-1 flex items-center gap-2"><History className="w-6 h-6 text-tm-secondary" /> Legacy data{!canWrite && <span className="text-xs font-medium px-2 py-0.5 rounded-full bg-tm-surface-hover text-tm-text-3 inline-flex items-center gap-1"><Eye className="w-3 h-3" /> View only</span>}</h1>
+          <p className="text-sm text-tm-text-3 mt-1">
+            {canWrite
+              ? "Carry your club's past history into TeamMaster so stats reflect the real totals — not just what's tracked since you started. Enter it per season; it's added on top of live data."
+              : isCoach
+                ? "Your squad's pre-TeamMaster player history, plus the club's past fixtures and record. Search within each category below. Entry is handled by the data admin."
+                : "Your club's pre-TeamMaster history, carried over so stats reflect the real totals. Search within each category below. Entry is handled by the data admin."}
+          </p>
         </div>
 
-        {migrationNeeded && (
+        {migrationNeeded && canWrite && (
           <div className="flex items-start gap-3 rounded-card border border-warning/30 bg-warning/10 px-4 py-3 text-sm text-tm-text-1">
             <AlertTriangle className="w-5 h-5 text-warning flex-shrink-0 mt-0.5" />
             <div>Legacy tables aren&apos;t set up yet. Run <code className="px-1 rounded bg-tm-surface-hover">supabase/migrations/070_legacy_data.sql</code> in the Supabase SQL editor, then reload. You can fill the forms, but saving won&apos;t work until then.</div>
@@ -306,12 +322,26 @@ export default function LegacyDataPage() {
             <button onClick={() => setTab('club')} className={`px-3 py-1.5 rounded-[6px] text-sm font-medium inline-flex items-center gap-1.5 ${tab === 'club' ? 'bg-tm-secondary text-tm-on-secondary' : 'text-tm-text-2'}`}><Trophy className="w-4 h-4" /> Club record</button>
             <button onClick={() => setTab('fixtures')} className={`px-3 py-1.5 rounded-[6px] text-sm font-medium inline-flex items-center gap-1.5 ${tab === 'fixtures' ? 'bg-tm-secondary text-tm-on-secondary' : 'text-tm-text-2'}`}><CalendarDays className="w-4 h-4" /> Past fixtures</button>
           </div>
-          <button onClick={() => setShowScan(true)} className="ml-auto inline-flex items-center gap-1.5 rounded-[6px] border border-tm-secondary/40 text-tm-secondary px-3 py-1.5 text-sm font-medium hover:bg-tm-secondary/10"><ScanLine className="w-4 h-4" /> Scan a document (AI)</button>
+          <div className="ml-auto flex items-center gap-2">
+            <div className="relative">
+              <Search className="w-4 h-4 text-tm-text-3 absolute left-2.5 top-1/2 -translate-y-1/2" />
+              <input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder={tab === 'players' ? 'Search players…' : tab === 'fixtures' ? 'Search opponents…' : 'Search seasons / honours…'}
+                className={inputCls + ' w-48 pl-8'}
+              />
+            </div>
+            {canWrite && (
+              <button onClick={() => setShowScan(true)} className="inline-flex items-center gap-1.5 rounded-[6px] border border-tm-secondary/40 text-tm-secondary px-3 py-1.5 text-sm font-medium hover:bg-tm-secondary/10"><ScanLine className="w-4 h-4" /> Scan a document (AI)</button>
+            )}
+          </div>
         </div>
 
         {tab === 'players' ? (
           <>
-            {/* Player form */}
+            {/* Player form — data admin only */}
+            {canWrite && (
             <div className="bg-tm-surface border border-tm-border rounded-card p-5">
               <div className="flex items-center justify-between mb-4">
                 <h2 className="font-semibold text-tm-text-1">{pForm.id ? 'Edit' : 'Add'} a player&apos;s season record</h2>
@@ -355,35 +385,38 @@ export default function LegacyDataPage() {
               </div>
               <Button onClick={savePlayer} disabled={savingP} icon={Save}>{savingP ? 'Saving…' : pForm.id ? 'Update record' : 'Save record'}</Button>
             </div>
+            )}
 
             {/* Player list */}
             <div className="bg-tm-surface border border-tm-border rounded-card overflow-hidden">
               <div className="px-5 py-3 border-b border-tm-border flex items-center justify-between">
-                <span className="text-sm font-semibold text-tm-text-1">Entered player records ({playerRows.length})</span>
-                <button onClick={() => setShowImport(true)} className="inline-flex items-center gap-1.5 text-sm text-tm-text-2 hover:text-tm-secondary"><Upload className="w-4 h-4" /> Import CSV</button>
+                <span className="text-sm font-semibold text-tm-text-1">{canWrite ? 'Entered player records' : isCoach ? "Your squad's player history" : 'Player history'} ({playerRowsF.length}{sq ? ` of ${playerRows.length}` : ''})</span>
+                {canWrite && <button onClick={() => setShowImport(true)} className="inline-flex items-center gap-1.5 text-sm text-tm-text-2 hover:text-tm-secondary"><Upload className="w-4 h-4" /> Import CSV</button>}
               </div>
-              {playerRows.length === 0 ? (
-                <div className="p-8 text-center text-tm-text-3 text-sm flex flex-col items-center gap-2"><Archive className="w-6 h-6" /> No legacy player records yet.</div>
+              {playerRowsF.length === 0 ? (
+                <div className="p-8 text-center text-tm-text-3 text-sm flex flex-col items-center gap-2"><Archive className="w-6 h-6" /> {sq ? 'No matching records.' : isCoach ? 'No legacy records for your squad yet.' : 'No legacy player records yet.'}</div>
               ) : (
                 <div className="overflow-x-auto">
                   <table className="w-full text-sm">
                     <thead><tr className="text-left text-xs text-tm-text-3 uppercase border-b border-tm-border">
-                      <th className="px-4 py-2">Player</th><th className="px-4 py-2">Season</th><th className="px-4 py-2">Caps</th><th className="px-4 py-2">Tries</th><th className="px-4 py-2">Tackles</th><th className="px-4 py-2">Att.</th><th className="px-4 py-2"></th>
+                      <th className="px-4 py-2">Player</th><th className="px-4 py-2">Season</th><th className="px-4 py-2">Caps</th><th className="px-4 py-2">Tries</th><th className="px-4 py-2">Tackles</th><th className="px-4 py-2">Att.</th>{canWrite && <th className="px-4 py-2"></th>}
                     </tr></thead>
                     <tbody>
-                      {playerRows.map((r) => (
+                      {playerRowsF.map((r) => (
                         <tr key={r.id} className="border-b border-tm-border/50 hover:bg-tm-surface-hover">
-                          <td className="px-4 py-2 text-tm-text-1 font-medium">{r.player_name}{!r.player_id && <span className="ml-1.5 text-[10px] text-tm-text-3">(unlinked)</span>}</td>
+                          <td className="px-4 py-2 text-tm-text-1 font-medium">{r.player_name}{!r.player_id && canWrite && <span className="ml-1.5 text-[10px] text-tm-text-3">(unlinked)</span>}</td>
                           <td className="px-4 py-2 text-tm-text-2">{seasonSpanLabel(seasonMonth, r.season_year)}</td>
                           <td className="px-4 py-2 text-tm-text-2">{r.caps}</td>
                           <td className="px-4 py-2 text-tm-text-2">{r.tries}</td>
                           <td className="px-4 py-2 text-tm-text-2">{r.tackles_made}</td>
                           <td className="px-4 py-2 text-tm-text-2">{r.training_sessions ? `${r.training_present}/${r.training_sessions}` : '—'}</td>
+                          {canWrite && (
                           <td className="px-4 py-2 text-right whitespace-nowrap">
                             {!r.player_id && <button onClick={() => setLinkingRow(r)} className="text-xs text-tm-secondary hover:underline px-1 inline-flex items-center gap-1"><LinkIcon className="w-3.5 h-3.5" /> Link</button>}
                             <button onClick={() => editPlayer(r)} className="text-tm-text-3 hover:text-tm-secondary p-1"><Pencil className="w-4 h-4" /></button>
                             <button onClick={() => deletePlayer(r.id)} className="text-tm-text-3 hover:text-[#E05757] p-1"><Trash2 className="w-4 h-4" /></button>
                           </td>
+                          )}
                         </tr>
                       ))}
                     </tbody>
@@ -394,7 +427,8 @@ export default function LegacyDataPage() {
           </>
         ) : tab === 'club' ? (
           <>
-            {/* Club form */}
+            {/* Club form — data admin only */}
+            {canWrite && (
             <div className="bg-tm-surface border border-tm-border rounded-card p-5">
               <div className="flex items-center justify-between mb-4">
                 <h2 className="font-semibold text-tm-text-1">{cForm.id ? 'Edit' : 'Add'} the club&apos;s season record</h2>
@@ -420,20 +454,21 @@ export default function LegacyDataPage() {
               </div>
               <Button onClick={saveClub} disabled={savingC} icon={Save}>{savingC ? 'Saving…' : cForm.id ? 'Update record' : 'Save record'}</Button>
             </div>
+            )}
 
             {/* Club list */}
             <div className="bg-tm-surface border border-tm-border rounded-card overflow-hidden">
-              <div className="px-5 py-3 border-b border-tm-border text-sm font-semibold text-tm-text-1">Entered club records ({clubRows.length})</div>
-              {clubRows.length === 0 ? (
-                <div className="p-8 text-center text-tm-text-3 text-sm flex flex-col items-center gap-2"><Archive className="w-6 h-6" /> No legacy club records yet.</div>
+              <div className="px-5 py-3 border-b border-tm-border text-sm font-semibold text-tm-text-1">{canWrite ? 'Entered club records' : 'Club record history'} ({clubRowsF.length}{sq ? ` of ${clubRows.length}` : ''})</div>
+              {clubRowsF.length === 0 ? (
+                <div className="p-8 text-center text-tm-text-3 text-sm flex flex-col items-center gap-2"><Archive className="w-6 h-6" /> {sq ? 'No matching records.' : 'No legacy club records yet.'}</div>
               ) : (
                 <div className="overflow-x-auto">
                   <table className="w-full text-sm">
                     <thead><tr className="text-left text-xs text-tm-text-3 uppercase border-b border-tm-border">
-                      <th className="px-4 py-2">Season</th><th className="px-4 py-2">P</th><th className="px-4 py-2">W</th><th className="px-4 py-2">D</th><th className="px-4 py-2">L</th><th className="px-4 py-2">Honours</th><th className="px-4 py-2"></th>
+                      <th className="px-4 py-2">Season</th><th className="px-4 py-2">P</th><th className="px-4 py-2">W</th><th className="px-4 py-2">D</th><th className="px-4 py-2">L</th><th className="px-4 py-2">Honours</th>{canWrite && <th className="px-4 py-2"></th>}
                     </tr></thead>
                     <tbody>
-                      {clubRows.map((r) => (
+                      {clubRowsF.map((r) => (
                         <tr key={r.id} className="border-b border-tm-border/50 hover:bg-tm-surface-hover">
                           <td className="px-4 py-2 text-tm-text-1 font-medium">{seasonSpanLabel(seasonMonth, r.season_year)}</td>
                           <td className="px-4 py-2 text-tm-text-2">{r.played}</td>
@@ -441,10 +476,12 @@ export default function LegacyDataPage() {
                           <td className="px-4 py-2 text-tm-text-2">{r.drawn}</td>
                           <td className="px-4 py-2 text-[#E05757]">{r.lost}</td>
                           <td className="px-4 py-2 text-tm-text-2">{r.honours || '—'}</td>
+                          {canWrite && (
                           <td className="px-4 py-2 text-right whitespace-nowrap">
                             <button onClick={() => editClub(r)} className="text-tm-text-3 hover:text-tm-secondary p-1"><Pencil className="w-4 h-4" /></button>
                             <button onClick={() => deleteClub(r.id)} className="text-tm-text-3 hover:text-[#E05757] p-1"><Trash2 className="w-4 h-4" /></button>
                           </td>
+                          )}
                         </tr>
                       ))}
                     </tbody>
@@ -457,12 +494,15 @@ export default function LegacyDataPage() {
           <>
             {/* Past fixtures (detailed Model B) — real match rows flagged legacy,
                 so they flow into the club's all-time record and fixtures history. */}
+            {canWrite && (
             <div className="flex items-start gap-3 rounded-card border border-tm-secondary/25 bg-tm-secondary/5 px-4 py-3 text-sm text-tm-text-2">
               <CalendarDays className="w-5 h-5 text-tm-secondary flex-shrink-0 mt-0.5" />
               <div>Add individual past matches with their results. These become real fixtures tagged as history, so they count toward the club&apos;s all-time record and show in the fixtures list. <strong className="text-tm-text-1">Use this instead of the Club record baseline for a season — not both</strong>, or that season would be counted twice.</div>
             </div>
+            )}
 
-            {/* Fixture form */}
+            {/* Fixture form — data admin only */}
+            {canWrite && (
             <div className="bg-tm-surface border border-tm-border rounded-card p-5">
               <div className="flex items-center justify-between mb-4">
                 <h2 className="font-semibold text-tm-text-1">Add a past fixture</h2>
@@ -512,20 +552,21 @@ export default function LegacyDataPage() {
               </div>
               <Button onClick={saveMatch} disabled={savingM} icon={Save}>{savingM ? 'Saving…' : 'Save fixture'}</Button>
             </div>
+            )}
 
             {/* Fixture list */}
             <div className="bg-tm-surface border border-tm-border rounded-card overflow-hidden">
-              <div className="px-5 py-3 border-b border-tm-border text-sm font-semibold text-tm-text-1">Past fixtures ({matchRows.length})</div>
-              {matchRows.length === 0 ? (
-                <div className="p-8 text-center text-tm-text-3 text-sm flex flex-col items-center gap-2"><Archive className="w-6 h-6" /> No past fixtures entered yet.</div>
+              <div className="px-5 py-3 border-b border-tm-border text-sm font-semibold text-tm-text-1">Past fixtures ({matchRowsF.length}{sq ? ` of ${matchRows.length}` : ''})</div>
+              {matchRowsF.length === 0 ? (
+                <div className="p-8 text-center text-tm-text-3 text-sm flex flex-col items-center gap-2"><Archive className="w-6 h-6" /> {sq ? 'No matching fixtures.' : 'No past fixtures entered yet.'}</div>
               ) : (
                 <div className="overflow-x-auto">
                   <table className="w-full text-sm">
                     <thead><tr className="text-left text-xs text-tm-text-3 uppercase border-b border-tm-border">
-                      <th className="px-4 py-2">Date</th><th className="px-4 py-2">Opponent</th><th className="px-4 py-2">Comp.</th><th className="px-4 py-2">Result</th><th className="px-4 py-2">Score</th><th className="px-4 py-2">Season</th><th className="px-4 py-2"></th>
+                      <th className="px-4 py-2">Date</th><th className="px-4 py-2">Opponent</th><th className="px-4 py-2">Comp.</th><th className="px-4 py-2">Result</th><th className="px-4 py-2">Score</th><th className="px-4 py-2">Season</th>{canWrite && <th className="px-4 py-2"></th>}
                     </tr></thead>
                     <tbody>
-                      {matchRows.map((r) => (
+                      {matchRowsF.map((r) => (
                         <tr key={r.id} className="border-b border-tm-border/50 hover:bg-tm-surface-hover">
                           <td className="px-4 py-2 text-tm-text-2 whitespace-nowrap">{r.match_date}</td>
                           <td className="px-4 py-2 text-tm-text-1 font-medium">{r.opponent}</td>
@@ -533,9 +574,11 @@ export default function LegacyDataPage() {
                           <td className={`px-4 py-2 font-medium ${r.result === 'win' ? 'text-success' : r.result === 'loss' ? 'text-[#E05757]' : 'text-tm-text-2'}`}>{r.result ? r.result.charAt(0).toUpperCase() + r.result.slice(1) : '—'}</td>
                           <td className="px-4 py-2 text-tm-text-2">{r.score_our_team}–{r.score_opponent}</td>
                           <td className="px-4 py-2 text-tm-text-2">{r.season_year ? seasonSpanLabel(seasonMonth, r.season_year) : '—'}</td>
+                          {canWrite && (
                           <td className="px-4 py-2 text-right whitespace-nowrap">
                             <button onClick={() => deleteMatch(r.id)} className="text-tm-text-3 hover:text-[#E05757] p-1"><Trash2 className="w-4 h-4" /></button>
                           </td>
+                          )}
                         </tr>
                       ))}
                     </tbody>

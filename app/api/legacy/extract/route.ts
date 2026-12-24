@@ -4,7 +4,7 @@ import { createClient } from '@/lib/supabase/server'
 export const dynamic = 'force-dynamic'
 export const maxDuration = 60
 
-const EDITOR_ROLES = ['admin', 'data_admin']
+const EDITOR_ROLES = ['data_admin']
 
 // Fields we ask the model to extract, per category. Kept in sync with the
 // legacy_* tables and the manual/CSV forms.

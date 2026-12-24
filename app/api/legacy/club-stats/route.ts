@@ -1,32 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { createClient } from '@/lib/supabase/server'
-import { createClient as createServiceClient } from '@supabase/supabase-js'
 import { isMissingLegacyTables } from '@/lib/legacyStats'
 import { getLiveSeasonYear, seasonBoundaryError } from '@/lib/legacyGuards'
+import { authLegacyRead, authLegacyWrite } from '@/lib/legacyAuth'
 
 export const dynamic = 'force-dynamic'
 
-const EDITOR_ROLES = ['admin', 'data_admin']
 const NUMERIC_FIELDS = ['played', 'won', 'drawn', 'lost', 'points_for', 'points_against', 'tries_for', 'tries_against'] as const
 
-async function authEditor() {
-  const supabase = await createClient()
-  const { data: { user: authUser }, error } = await supabase.auth.getUser()
-  if (error || !authUser) return { error: NextResponse.json({ error: 'Authentication required' }, { status: 401 }) }
-  const { data: profile } = await supabase.from('user_profiles').select('role').eq('user_id', authUser.id).single()
-  if (!profile || !EDITOR_ROLES.includes(profile.role)) {
-    return { error: NextResponse.json({ error: 'Unauthorized: admin access required' }, { status: 403 }) }
-  }
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY
-  if (!url || !key) return { error: NextResponse.json({ error: 'Server configuration error' }, { status: 500 }) }
-  const admin = createServiceClient(url, key, { auth: { autoRefreshToken: false, persistSession: false } })
-  return { authUser, admin }
-}
-
-// GET — all legacy club season records (newest season first).
+// GET — all legacy club season records (newest season first). Club-wide, so
+// every viewer role (admin / data_admin / coaches) sees the same records.
 export async function GET() {
-  const a = await authEditor()
+  const a = await authLegacyRead()
   if ('error' in a) return a.error
   try {
     const { data, error } = await a.admin.from('legacy_club_season_stats').select('*').order('season_year', { ascending: false })
@@ -43,7 +27,7 @@ export async function GET() {
 
 // POST — create/update the club record for a season (one row per season_year).
 export async function POST(request: NextRequest) {
-  const a = await authEditor()
+  const a = await authLegacyWrite()
   if ('error' in a) return a.error
   try {
     const body = await request.json()
@@ -101,7 +85,7 @@ export async function POST(request: NextRequest) {
 
 // DELETE — remove a season's club record (?id=...).
 export async function DELETE(request: NextRequest) {
-  const a = await authEditor()
+  const a = await authLegacyWrite()
   if ('error' in a) return a.error
   const id = request.nextUrl.searchParams.get('id')
   if (!id) return NextResponse.json({ error: 'id is required' }, { status: 400 })

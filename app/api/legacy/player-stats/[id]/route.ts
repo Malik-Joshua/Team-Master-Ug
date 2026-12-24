@@ -1,25 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { createClient } from '@/lib/supabase/server'
-import { createClient as createServiceClient } from '@supabase/supabase-js'
+import { authLegacyWrite } from '@/lib/legacyAuth'
 
 export const dynamic = 'force-dynamic'
 
-const EDITOR_ROLES = ['admin', 'data_admin']
-
-async function authAdmin() {
-  const supabase = await createClient()
-  const { data: { user: authUser }, error } = await supabase.auth.getUser()
-  if (error || !authUser) return { error: NextResponse.json({ error: 'Authentication required' }, { status: 401 }) }
-  const { data: profile } = await supabase.from('user_profiles').select('role').eq('user_id', authUser.id).single()
-  if (!profile || !EDITOR_ROLES.includes(profile.role)) {
-    return { error: NextResponse.json({ error: 'Unauthorized: admin access required' }, { status: 403 }) }
-  }
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY
-  if (!url || !key) return { error: NextResponse.json({ error: 'Server configuration error' }, { status: 500 }) }
-  const admin = createServiceClient(url, key, { auth: { autoRefreshToken: false, persistSession: false } })
-  return { admin }
-}
+const authAdmin = authLegacyWrite
 
 // PATCH — link an unlinked (name-only) legacy row to a real player, so its
 // history reaches that player's profile. Guards the unique (player_id, season):

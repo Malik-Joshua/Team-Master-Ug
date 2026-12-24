@@ -1,47 +1,44 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { createClient } from '@/lib/supabase/server'
-import { createClient as createServiceClient } from '@supabase/supabase-js'
 import { isMissingLegacyTables } from '@/lib/legacyStats'
 import { getLiveSeasonYear, seasonBoundaryError, normalizeName } from '@/lib/legacyGuards'
+import { authLegacyRead, authLegacyWrite } from '@/lib/legacyAuth'
+import { getCoachSquadKeys, getPlayersInSquads } from '@/lib/squadCoaches'
 
 export const dynamic = 'force-dynamic'
-
-const EDITOR_ROLES = ['admin', 'data_admin']
 
 const NUMERIC_FIELDS = [
   'caps', 'tries', 'tackles_made', 'minutes_played', 'ball_carries',
   'yellow_cards', 'red_cards', 'points', 'training_sessions', 'training_present',
 ] as const
 
-async function authEditor(request: NextRequest) {
-  const supabase = await createClient()
-  const { data: { user: authUser }, error } = await supabase.auth.getUser()
-  if (error || !authUser) return { error: NextResponse.json({ error: 'Authentication required' }, { status: 401 }) }
-  const { data: profile } = await supabase.from('user_profiles').select('role').eq('user_id', authUser.id).single()
-  if (!profile || !EDITOR_ROLES.includes(profile.role)) {
-    return { error: NextResponse.json({ error: 'Unauthorized: admin access required' }, { status: 403 }) }
-  }
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY
-  if (!url || !key) return { error: NextResponse.json({ error: 'Server configuration error' }, { status: 500 }) }
-  const admin = createServiceClient(url, key, { auth: { autoRefreshToken: false, persistSession: false } })
-  return { authUser, admin }
-}
-
 // GET — list legacy player season baselines, optionally filtered by season.
+// Coaches / asst-coaches are scoped to the players in their assigned squad(s);
+// admin + data_admin see every row.
 export async function GET(request: NextRequest) {
-  const a = await authEditor(request)
+  const a = await authLegacyRead()
   if ('error' in a) return a.error
   const seasonParam = request.nextUrl.searchParams.get('season')
   try {
+    // Coach scoping: resolve the players in the coach's squad(s). A coach with
+    // no assigned squad sees no player records (but still fixtures/club record).
+    let scopedPlayerIds: string[] | null = null
+    if (a.role === 'coach' || a.role === 'asst_coach') {
+      const keys = await getCoachSquadKeys(a.admin, a.authUser.id)
+      scopedPlayerIds = keys && keys.size > 0 ? await getPlayersInSquads(a.admin, Array.from(keys)) : []
+    }
+
     let q = a.admin.from('legacy_player_season_stats').select('*').order('season_year', { ascending: false }).order('player_name', { ascending: true })
     if (seasonParam) q = q.eq('season_year', parseInt(seasonParam, 10))
+    if (scopedPlayerIds !== null) {
+      if (scopedPlayerIds.length === 0) return NextResponse.json({ rows: [], scoped: true })
+      q = q.in('player_id', scopedPlayerIds)
+    }
     const { data, error } = await q
     if (error) {
       if (isMissingLegacyTables(error)) return NextResponse.json({ rows: [], migrationRequired: true })
       throw error
     }
-    return NextResponse.json({ rows: data || [] })
+    return NextResponse.json({ rows: data || [], scoped: scopedPlayerIds !== null })
   } catch (e: any) {
     console.error('[legacy/player-stats GET]', e)
     return NextResponse.json({ error: e.message || 'Internal server error' }, { status: 500 })
@@ -51,7 +48,7 @@ export async function GET(request: NextRequest) {
 // POST — create or update one baseline row. Keyed by id when editing, else by
 // (player_id, season_year) so re-entering a player's season updates in place.
 export async function POST(request: NextRequest) {
-  const a = await authEditor(request)
+  const a = await authLegacyWrite()
   if ('error' in a) return a.error
   try {
     const body = await request.json()

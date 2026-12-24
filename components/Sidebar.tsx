@@ -58,7 +58,7 @@ const navigationItems: NavItem[] = [
   { section: 'club', name: 'Collaboration', href: '/collaboration', icon: MessagesSquare, roles: ['coach', 'asst_coach'] },
   { section: 'club', name: 'Messages', href: '/messages', icon: MessageSquare },
   { section: 'club', name: 'Reports', href: '/reports', icon: FileText, roles: ['data_admin', 'finance_admin', 'admin', 'club_captain'] },
-  { section: 'club', name: 'Legacy data', href: '/legacy', icon: History, roles: ['admin', 'data_admin'] },
+  { section: 'club', name: 'Legacy data', href: '/legacy', icon: History, roles: ['admin', 'data_admin', 'coach', 'asst_coach'] },
   { section: 'club', name: 'Staff', href: '/staff', icon: UserCircle, roles: ['admin'] },
   { section: 'club', name: 'Settings', href: '/settings', icon: Settings },
 ]

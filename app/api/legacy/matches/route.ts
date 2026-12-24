@@ -1,35 +1,18 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { createClient } from '@/lib/supabase/server'
-import { createClient as createServiceClient } from '@supabase/supabase-js'
 import { getLiveSeasonYear, seasonBoundaryError, normalizeName } from '@/lib/legacyGuards'
+import { authLegacyRead, authLegacyWrite } from '@/lib/legacyAuth'
 
 export const dynamic = 'force-dynamic'
 
-const EDITOR_ROLES = ['admin', 'data_admin']
 const TOURNAMENTS = ['uganda_cup', 'league', 'sevens', 'friendly']
 const RESULTS = ['win', 'loss', 'draw']
-
-async function authEditor() {
-  const supabase = await createClient()
-  const { data: { user: authUser }, error } = await supabase.auth.getUser()
-  if (error || !authUser) return { error: NextResponse.json({ error: 'Authentication required' }, { status: 401 }) }
-  const { data: profile } = await supabase.from('user_profiles').select('role').eq('user_id', authUser.id).single()
-  if (!profile || !EDITOR_ROLES.includes(profile.role)) {
-    return { error: NextResponse.json({ error: 'Unauthorized: admin access required' }, { status: 403 }) }
-  }
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY
-  if (!url || !key) return { error: NextResponse.json({ error: 'Server configuration error' }, { status: 500 }) }
-  const admin = createServiceClient(url, key, { auth: { autoRefreshToken: false, persistSession: false } })
-  return { authUser, admin }
-}
 
 const isMissingSourceCol = (e: any) =>
   e && (e.code === '42703' || e.code === 'PGRST204' || /column .*source.* does not exist|season_year/i.test(e.message || ''))
 
-// GET — list past (legacy) fixtures, newest first.
+// GET — list past (legacy) fixtures, newest first. Club-wide for all viewers.
 export async function GET() {
-  const a = await authEditor()
+  const a = await authLegacyRead()
   if ('error' in a) return a.error
   try {
     const { data, error } = await a.admin
@@ -51,7 +34,7 @@ export async function GET() {
 // POST — create a past fixture as a legacy-tagged match. These flow into the
 // club's all-time record / fixtures history via the normal aggregations.
 export async function POST(request: NextRequest) {
-  const a = await authEditor()
+  const a = await authLegacyWrite()
   if ('error' in a) return a.error
   try {
     const body = await request.json()
@@ -128,7 +111,7 @@ export async function POST(request: NextRequest) {
 // DELETE — remove a legacy fixture (?id=). Guarded to source='legacy' so a live
 // match can never be deleted through this endpoint.
 export async function DELETE(request: NextRequest) {
-  const a = await authEditor()
+  const a = await authLegacyWrite()
   if ('error' in a) return a.error
   const id = request.nextUrl.searchParams.get('id')
   if (!id) return NextResponse.json({ error: 'id is required' }, { status: 400 })

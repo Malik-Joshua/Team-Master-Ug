@@ -5,7 +5,7 @@ import { confirmUser } from '@/lib/confirm'
 import { toast } from '@/lib/toast'
 import { useRouter } from 'next/navigation'
 import Layout from '@/components/Layout'
-import { Users, Check, X, Save, Calendar, MapPin, Trophy, Plus, Eye, Trash2, Search, Download, Upload, FileSpreadsheet } from 'lucide-react'
+import { Users, Check, X, Save, Calendar, MapPin, Trophy, Plus, Eye, Trash2, Search, Download, Upload, FileSpreadsheet, Mail } from 'lucide-react'
 import RefreshButton from '@/components/RefreshButton'
 import { createClient } from '@/lib/supabase/client'
 import { db } from '@/lib/db-helpers'
@@ -18,6 +18,15 @@ import LiveNowBadge from '@/components/ui/LiveNowBadge'
 import * as XLSX from 'xlsx'
 import SquadMultiPicker from '@/components/SquadMultiPicker'
 import { SQUAD_DEFS } from '@/lib/squads'
+
+// Availability chip for a selected player (from the "confirm your availability"
+// email flow). Returns null while nothing has been sent/responded.
+function availabilityBadge(status?: string | null) {
+  if (!status) return null
+  if (status === 'available') return <span className="px-2 py-0.5 text-xs font-semibold rounded-full bg-success/15 text-success">✓ Available</span>
+  if (status === 'unavailable') return <span className="px-2 py-0.5 text-xs font-semibold rounded-full bg-[#E05757]/15 text-[#E05757]">✗ Unavailable</span>
+  return <span className="px-2 py-0.5 text-xs font-semibold rounded-full bg-tm-surface-hover text-tm-text-3">Awaiting reply</span>
+}
 
 // Rugby position metadata used to group the squad roster by playing position.
 // Forwards (1-8) are listed before backs (9-15); legacy values are included so
@@ -149,6 +158,7 @@ export default function FixturesPage() {
   const [availablePlayers, setAvailablePlayers] = useState<Player[]>([])
   const [teamSelections, setTeamSelections] = useState<Map<string, TeamSelection>>(new Map())
   const [saving, setSaving] = useState(false)
+  const [notifying, setNotifying] = useState(false)
   const [existingSelection, setExistingSelection] = useState<any[]>([])
   
   // For data_admin: Create Fixture and Enter Match Stats
@@ -911,6 +921,27 @@ export default function FixturesPage() {
       newSelections.set(playerId, { ...existing, ...updates })
       setTeamSelections(newSelections)
     }
+  }
+
+  // Email the saved squad a "confirm your availability" message.
+  const notifySquad = async () => {
+    if (!selectedMatchId) { toast('Select a match first'); return }
+    if (!await confirmUser('Email every selected player asking them to confirm their availability for this fixture?', { confirmText: 'Send emails', tone: 'default' })) return
+    setNotifying(true)
+    try {
+      const res = await fetch('/api/fixtures/notify-selection', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ matchId: selectedMatchId }),
+      })
+      const j = await res.json()
+      if (!res.ok) { toast(j.error || 'Could not send the emails.', 'error'); return }
+      const parts = [`${j.sent} emailed`]
+      if (j.skipped) parts.push(`${j.skipped} skipped (no email)`)
+      if (j.failed) parts.push(`${j.failed} failed`)
+      toast(`Squad notified: ${parts.join(' · ')}. Players confirm via the link.`, j.failed && !j.sent ? 'warning' : 'success')
+    } catch (e: any) {
+      toast('Could not send the emails.', 'error')
+    } finally { setNotifying(false) }
   }
 
   const handleSave = async () => {
@@ -2203,6 +2234,7 @@ export default function FixturesPage() {
                                   Asst. Captain
                                 </span>
                               )}
+                              {availabilityBadge(selection.availability_status)}
                             </div>
                             <p className="text-sm text-tm-text-3">{selection.position || 'N/A'}</p>
                           </div>
@@ -2245,6 +2277,7 @@ export default function FixturesPage() {
                                     Asst. Captain
                                   </span>
                                 )}
+                                {availabilityBadge(selection.availability_status)}
                               </div>
                               <p className="text-sm text-tm-text-3">{selection.position || 'N/A'}</p>
                             </div>
@@ -4292,16 +4325,29 @@ export default function FixturesPage() {
               <Trophy className="w-6 h-6 text-primary" />
               Select Team for Fixture
             </h2>
-            {selectedMatchId && editingRoster && (
-              <button
-                onClick={handleSave}
-                disabled={saving || teamSelections.size === 0}
-                className="bg-tm-secondary text-tm-on-secondary px-6 py-2 rounded-[6px] font-semibold hover:opacity-90 transition-opacity disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
-              >
-                <Save className="w-4 h-4" />
-                {saving ? 'Saving...' : selectedTournamentId ? 'Save Team for Tournament' : 'Save Team Selection'}
-              </button>
-            )}
+            <div className="flex items-center gap-2">
+              {selectedMatchId && !editingRoster && teamSelections.size > 0 && (
+                <button
+                  onClick={notifySquad}
+                  disabled={notifying}
+                  title="Email the selected players to confirm their availability"
+                  className="border border-tm-secondary/40 text-tm-secondary px-4 py-2 rounded-[6px] font-semibold hover:bg-tm-secondary/10 transition-colors disabled:opacity-50 flex items-center gap-2"
+                >
+                  <Mail className="w-4 h-4" />
+                  {notifying ? 'Emailing…' : 'Email squad to confirm'}
+                </button>
+              )}
+              {selectedMatchId && editingRoster && (
+                <button
+                  onClick={handleSave}
+                  disabled={saving || teamSelections.size === 0}
+                  className="bg-tm-secondary text-tm-on-secondary px-6 py-2 rounded-[6px] font-semibold hover:opacity-90 transition-opacity disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
+                >
+                  <Save className="w-4 h-4" />
+                  {saving ? 'Saving...' : selectedTournamentId ? 'Save Team for Tournament' : 'Save Team Selection'}
+                </button>
+              )}
+            </div>
           </div>
 
           {/* Match Selector — sevens tournaments appear as ONE entry */}

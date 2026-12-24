@@ -205,34 +205,44 @@ async function sendViaGmail(to: string, content: EmailContent): Promise<{ sent: 
 export async function sendWelcomeEmail(
   params: WelcomeEmailParams
 ): Promise<{ sent: boolean; error?: string; via?: string }> {
-  const content = buildWelcomeContent(params)
+  return deliver(params.to, buildWelcomeContent(params))
+}
 
+/**
+ * Generic email send with the same provider fallback + ordering as the welcome
+ * email. Returns { sent, error?, via? } and never throws, so callers can send
+ * best-effort (e.g. notifying a whole squad) without one failure aborting the
+ * rest.
+ */
+export async function sendEmail(
+  params: { to: string } & EmailContent
+): Promise<{ sent: boolean; error?: string; via?: string }> {
+  return deliver(params.to, { subject: params.subject, html: params.html, text: params.text })
+}
+
+// Shared delivery: pick the provider order so a real recipient actually gets it
+// (Resend only if domain-verified, else Gmail first), try each, return the first
+// success. Never throws.
+async function deliver(to: string, content: EmailContent): Promise<{ sent: boolean; error?: string; via?: string }> {
   const gmailAvailable = !!getGmailTransport()
   const resendAvailable = !!getResendClient()
 
-  // Compact, value-free config snapshot. Surfaced in the error when nothing
-  // sends so it's obvious (from the on-screen message / logs) whether the
-  // running deployment actually received each env var — the usual cause of
-  // "email won't send in prod but works locally" is a missing/unscoped var.
   const diag =
     `[config: RESEND_API_KEY=${!!process.env.RESEND_API_KEY}, ` +
     `RESEND_FROM_EMAIL=${process.env.RESEND_FROM_EMAIL ? 'set' : 'unset'}, ` +
     `GMAIL_USER=${!!process.env.GMAIL_USER}, ` +
     `GMAIL_APP_PASSWORD=${!!process.env.GMAIL_APP_PASSWORD}]`
 
-  // Build the attempt order.
   const providers: { name: string; run: () => Promise<{ sent: boolean; error?: string }> }[] = []
   if (resendCanReachAnyone() && resendAvailable) {
-    providers.push({ name: 'resend', run: () => sendViaResend(params.to, content) })
-    if (gmailAvailable) providers.push({ name: 'gmail', run: () => sendViaGmail(params.to, content) })
+    providers.push({ name: 'resend', run: () => sendViaResend(to, content) })
+    if (gmailAvailable) providers.push({ name: 'gmail', run: () => sendViaGmail(to, content) })
   } else {
-    if (gmailAvailable) providers.push({ name: 'gmail', run: () => sendViaGmail(params.to, content) })
-    if (resendAvailable) providers.push({ name: 'resend', run: () => sendViaResend(params.to, content) })
+    if (gmailAvailable) providers.push({ name: 'gmail', run: () => sendViaGmail(to, content) })
+    if (resendAvailable) providers.push({ name: 'resend', run: () => sendViaResend(to, content) })
   }
 
-  if (providers.length === 0) {
-    return { sent: false, error: `No email provider configured. ${diag}` }
-  }
+  if (providers.length === 0) return { sent: false, error: `No email provider configured. ${diag}` }
 
   const errors: string[] = []
   for (const provider of providers) {
@@ -240,15 +250,11 @@ export async function sendWelcomeEmail(
     if (result.sent) return { sent: true, via: provider.name }
     errors.push(`${provider.name}: ${result.error}`)
   }
-
-  // Note when a provider was skipped entirely because it wasn't configured —
-  // e.g. Gmail creds missing in prod means only 'resend:' shows up here.
   if (!gmailAvailable) errors.push('gmail: skipped (GMAIL_USER/GMAIL_APP_PASSWORD not seen by this deployment)')
-
   return { sent: false, error: `${errors.join(' | ')} ${diag}` }
 }
 
-function escapeHtml(s: string): string {
+export function escapeHtml(s: string): string {
   return s
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')

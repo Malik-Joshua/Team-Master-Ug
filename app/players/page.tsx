@@ -766,7 +766,7 @@ export default function PlayersPage() {
             )}
           </div>
           <div className="hidden md:block overflow-x-auto">
-            <table className="w-full">
+            <table className="w-full min-w-[1100px]">
               <thead className="bg-tm-surface-hover">
                 <tr>
                   <th className="px-6 py-4 text-left text-xs font-bold text-tm-text-1 uppercase">Player</th>
@@ -825,7 +825,7 @@ export default function PlayersPage() {
                       <td className="px-6 py-4 text-sm text-tm-text-3">{player.tackles || 0}</td>
                       <td className="px-6 py-4 text-sm"><AttendanceStat player={player} /></td>
                       <td className="px-6 py-4">
-                        <div className="flex items-center space-x-2">
+                        <div className="flex items-center space-x-2 whitespace-nowrap">
                           <button onClick={() => { setSelectedPlayer(player); setShowViewModal(true) }} className="p-2 text-tm-secondary hover:bg-tm-surface-hover rounded-lg transition-colors" title="View Details">
                             <Eye className="w-4 h-4" />
                           </button>

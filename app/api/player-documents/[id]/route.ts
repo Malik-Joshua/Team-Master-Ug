@@ -4,12 +4,12 @@ import { authDocUser, canVerify, isMissingDocTable } from '@/lib/playerDocuments
 export const dynamic = 'force-dynamic'
 
 // PATCH /api/player-documents/[id] — verify or reject a document.
-// Data Admin only. Body: { status: 'verified' | 'rejected', note?: string }.
+// Data Admin + Admin. Body: { status: 'verified' | 'rejected', note?: string }.
 export async function PATCH(request: NextRequest, { params }: { params: { id: string } }) {
   const a = await authDocUser()
   if ('error' in a) return a.error
   if (!canVerify(a)) {
-    return NextResponse.json({ error: 'Only the Data Admin can verify documents' }, { status: 403 })
+    return NextResponse.json({ error: 'Only the Data Admin or Admin can verify documents' }, { status: 403 })
   }
   try {
     const body = await request.json()

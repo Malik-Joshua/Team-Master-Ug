@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { getDashboardPathForRole } from '@/lib/roleRoutes'
@@ -27,6 +27,7 @@ import {
   MoreVertical,
   ShieldCheck,
   History,
+  FileCheck,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useSidebar } from '@/contexts/SidebarContext'
@@ -59,6 +60,7 @@ const navigationItems: NavItem[] = [
   { section: 'club', name: 'Messages', href: '/messages', icon: MessageSquare },
   { section: 'club', name: 'Reports', href: '/reports', icon: FileText, roles: ['data_admin', 'finance_admin', 'admin', 'club_captain'] },
   { section: 'club', name: 'Legacy data', href: '/legacy', icon: History, roles: ['admin', 'data_admin', 'coach', 'asst_coach'] },
+  { section: 'club', name: 'Document review', href: '/document-review', icon: FileCheck, roles: ['admin', 'data_admin'] },
   { section: 'club', name: 'Staff', href: '/staff', icon: UserCircle, roles: ['admin'] },
   { section: 'club', name: 'Settings', href: '/settings', icon: Settings },
 ]
@@ -85,7 +87,27 @@ export default function Sidebar({ userRole, onLogout, clubSettings, userName, us
   const badgeUrl = clubSettings?.badge_url || null
   const { collapsed, setCollapsed } = useSidebar()
   const [mobileOpen, setMobileOpen] = useState(false)
+  const [pendingDocs, setPendingDocs] = useState(0)
   const pathname = usePathname()
+
+  // Pending document-review count for the nav badge (staff who can verify).
+  useEffect(() => {
+    if (userRole !== 'admin' && userRole !== 'data_admin') return
+    let cancelled = false
+    const fetchCount = async () => {
+      try {
+        const res = await fetch('/api/player-documents/pending?countOnly=1')
+        if (!res.ok) return
+        const data = await res.json()
+        if (!cancelled) setPendingDocs(data.count || 0)
+      } catch { /* non-fatal */ }
+    }
+    fetchCount()
+    // Refresh when returning to the tab / after reviewing on the page.
+    const onFocus = () => fetchCount()
+    window.addEventListener('focus', onFocus)
+    return () => { cancelled = true; window.removeEventListener('focus', onFocus) }
+  }, [userRole, pathname])
 
   // The generic "/dashboard" needs an exact match rather than prefix
   // matching: every role-specific dashboard lives one level under it at
@@ -203,6 +225,17 @@ export default function Sidebar({ userRole, onLogout, clubSettings, userName, us
                       <Icon className="w-[17px] h-[17px] flex-shrink-0" />
                       {(!collapsed || isMobile) && (
                         <span>{item.name}</span>
+                      )}
+                      {item.href === '/document-review' && pendingDocs > 0 && (
+                        <span
+                          className={cn(
+                            'inline-flex items-center justify-center rounded-full bg-warning text-[10px] font-bold text-black min-w-[16px] h-4 px-1',
+                            (!collapsed || isMobile) ? 'ml-auto' : 'absolute top-1 right-1'
+                          )}
+                          title={`${pendingDocs} document${pendingDocs === 1 ? '' : 's'} awaiting review`}
+                        >
+                          {pendingDocs > 9 ? '9+' : pendingDocs}
+                        </span>
                       )}
                     </span>
                   </Link>

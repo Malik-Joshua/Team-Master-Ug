@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import {
-  authDocUser, canAccessPlayer, DOC_TYPES, DocType, DOCUMENT_BUCKET,
+  authDocUser, canAccessPlayer, canVerify, DOC_TYPES, DocType, DOCUMENT_BUCKET,
   ALLOWED_MIME, MAX_DOC_BYTES, isMissingDocTable,
 } from '@/lib/playerDocuments'
 
@@ -34,7 +34,7 @@ export async function GET(request: NextRequest) {
       } catch { /* non-fatal */ }
       return { ...d, download_url }
     }))
-    return NextResponse.json({ documents, canVerify: a.role === 'data_admin', role: a.role })
+    return NextResponse.json({ documents, canVerify: canVerify(a), role: a.role })
   } catch (e: any) {
     console.error('[player-documents GET]', e)
     return NextResponse.json({ error: e.message || 'Internal server error' }, { status: 500 })

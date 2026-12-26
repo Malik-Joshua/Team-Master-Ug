@@ -4,7 +4,7 @@
 //   - a player may upload + view + delete (while pending) their OWN documents
 //   - data_admin + admin may upload for anyone, view all, delete, and verify
 //   - coaches / everyone else: no access (ID docs are sensitive PII)
-//   - ONLY data_admin verifies/rejects
+//   - data_admin + admin verify/reject (client extended this to admin 2026-12-26)
 //
 // All DB + storage access goes through the service-role client after one of
 // these checks; the table + bucket are otherwise locked (RLS, private bucket).
@@ -31,7 +31,7 @@ export const ALLOWED_MIME = new Set([
 export const MAX_DOC_BYTES = 10 * 1024 * 1024 // 10 MB
 
 const VIEW_ALL_ROLES = ['data_admin', 'admin']
-const VERIFY_ROLES = ['data_admin']
+const VERIFY_ROLES = ['data_admin', 'admin']
 
 export interface DocAuth {
   authUser: { id: string }

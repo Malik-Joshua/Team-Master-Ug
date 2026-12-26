@@ -348,6 +348,17 @@ export default function PlayersPage() {
     loadData()
   }, [loadData])
 
+  // Lock background scroll while any modal is open, so the page behind can't scroll freely
+  const anyModalOpen =
+    showAddModal || showImportModal || showEditModal || showViewModal ||
+    showGymMetricsModal || !!confirmAction
+  useEffect(() => {
+    if (!anyModalOpen) return
+    const prev = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    return () => { document.body.style.overflow = prev }
+  }, [anyModalOpen])
+
   // Load club captain status when players are loaded and user is admin
   useEffect(() => {
     if (user?.role === 'admin' && players.length > 0) {
@@ -1049,7 +1060,7 @@ export default function PlayersPage() {
 
       {showViewModal && selectedPlayer && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-3 sm:p-4">
-          <div className="rounded-[10px] border border-tm-border bg-tm-surface shadow-xl w-full max-w-[95vw] sm:max-w-2xl">
+          <div className="rounded-[10px] border border-tm-border bg-tm-surface shadow-xl w-full max-w-[95vw] sm:max-w-2xl max-h-[90vh] overflow-y-auto">
             <div className="p-4 sm:p-6 border-b border-tm-border">
               <div className="flex items-center justify-between">
                 <h3 className="text-2xl font-bold text-tm-text-1">Player Details</h3>

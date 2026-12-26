@@ -119,3 +119,30 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: e.message || 'Internal server error' }, { status: 500 })
   }
 }
+
+// DELETE /api/player-consents?id=... — remove a recorded consent (resets it to
+// not-yet-given). Player (own) + admin/data_admin.
+export async function DELETE(request: NextRequest) {
+  const a = await authMedicalUser()
+  if ('error' in a) return a.error
+  const id = request.nextUrl.searchParams.get('id')
+  if (!id) return NextResponse.json({ error: 'id is required' }, { status: 400 })
+  try {
+    const { data: row, error: findErr } = await a.admin
+      .from('player_consents').select('player_id').eq('id', id).maybeSingle()
+    if (findErr) {
+      if (isMissingMedicalTables(findErr)) return NextResponse.json({ error: 'Consents are not set up yet.', migrationRequired: true }, { status: 400 })
+      throw findErr
+    }
+    if (!row) return NextResponse.json({ error: 'Consent not found' }, { status: 404 })
+    if (!canRecord(a.role, isOwn(a, row.player_id))) {
+      return NextResponse.json({ error: 'You cannot remove this consent' }, { status: 403 })
+    }
+    const { error } = await a.admin.from('player_consents').delete().eq('id', id)
+    if (error) throw error
+    return NextResponse.json({ success: true })
+  } catch (e: any) {
+    console.error('[player-consents DELETE]', e)
+    return NextResponse.json({ error: e.message || 'Internal server error' }, { status: 500 })
+  }
+}

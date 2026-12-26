@@ -458,7 +458,10 @@ export default function LegacyDataPage() {
 
             {/* Club list */}
             <div className="bg-tm-surface border border-tm-border rounded-card overflow-hidden">
-              <div className="px-5 py-3 border-b border-tm-border text-sm font-semibold text-tm-text-1">{canWrite ? 'Entered club records' : 'Club record history'} ({clubRowsF.length}{sq ? ` of ${clubRows.length}` : ''})</div>
+              <div className="px-5 py-3 border-b border-tm-border flex items-center justify-between">
+                <span className="text-sm font-semibold text-tm-text-1">{canWrite ? 'Entered club records' : 'Club record history'} ({clubRowsF.length}{sq ? ` of ${clubRows.length}` : ''})</span>
+                {canWrite && <button onClick={() => setShowImport(true)} className="inline-flex items-center gap-1.5 text-sm text-tm-text-2 hover:text-tm-secondary"><Upload className="w-4 h-4" /> Import CSV</button>}
+              </div>
               {clubRowsF.length === 0 ? (
                 <div className="p-8 text-center text-tm-text-3 text-sm flex flex-col items-center gap-2"><Archive className="w-6 h-6" /> {sq ? 'No matching records.' : 'No legacy club records yet.'}</div>
               ) : (
@@ -556,7 +559,10 @@ export default function LegacyDataPage() {
 
             {/* Fixture list */}
             <div className="bg-tm-surface border border-tm-border rounded-card overflow-hidden">
-              <div className="px-5 py-3 border-b border-tm-border text-sm font-semibold text-tm-text-1">Past fixtures ({matchRowsF.length}{sq ? ` of ${matchRows.length}` : ''})</div>
+              <div className="px-5 py-3 border-b border-tm-border flex items-center justify-between">
+                <span className="text-sm font-semibold text-tm-text-1">Past fixtures ({matchRowsF.length}{sq ? ` of ${matchRows.length}` : ''})</span>
+                {canWrite && <button onClick={() => setShowImport(true)} className="inline-flex items-center gap-1.5 text-sm text-tm-text-2 hover:text-tm-secondary"><Upload className="w-4 h-4" /> Import CSV</button>}
+              </div>
               {matchRowsF.length === 0 ? (
                 <div className="p-8 text-center text-tm-text-3 text-sm flex flex-col items-center gap-2"><Archive className="w-6 h-6" /> {sq ? 'No matching fixtures.' : 'No past fixtures entered yet.'}</div>
               ) : (
@@ -592,6 +598,7 @@ export default function LegacyDataPage() {
 
       {showImport && (
         <LegacyImportModal
+          category={tab}
           season={activeSeason}
           seasonLabel={seasonSpanLabel(seasonMonth, activeSeason)}
           players={players}

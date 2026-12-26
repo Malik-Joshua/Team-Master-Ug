@@ -37,17 +37,20 @@ export async function PATCH(request: NextRequest, { params }: { params: { id: st
     }
     if (!row) return NextResponse.json({ error: 'Document not found' }, { status: 404 })
 
-    // Let the player know the outcome (best-effort, non-fatal).
+    // Let the player know the outcome (best-effort, non-fatal). The
+    // notifications.type column is constrained to info/success/warning/error.
     try {
       await a.admin.from('notifications').insert({
         user_id: row.player_id,
-        type: 'document_review',
+        type: status === 'verified' ? 'success' : 'warning',
         title: status === 'verified' ? 'Document verified' : 'Document needs attention',
         message: status === 'verified'
           ? `Your ${row.doc_type.replace(/_/g, ' ')} has been verified.`
           : `Your ${row.doc_type.replace(/_/g, ' ')} was rejected: ${note}`,
+        reference_type: 'player_document',
+        reference_id: row.id,
       })
-    } catch { /* notifications table shape varies; non-fatal */ }
+    } catch { /* non-fatal */ }
 
     return NextResponse.json({ document: row })
   } catch (e: any) {

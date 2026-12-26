@@ -336,3 +336,15 @@ body {
 
 
 
+
+/* ── Full-screen overlays must always cover the viewport ───────────────────────
+   A `fixed inset-0` overlay (modal backdrop, drawer scrim, dropdown catcher) is
+   meant to pin to the viewport edges. When such an overlay happens to be a
+   non-first child of a `space-y-*` / `space-x-*` flow container, Tailwind's
+   spacing utility applies a `margin-top` (or margin-left) to it, shoving the
+   overlay a few px off one edge and leaving an uncovered strip (most visibly a
+   gap above the header). A positioned full-screen overlay should never inherit
+   flow spacing, so neutralise it globally.                                      */
+.fixed.inset-0 {
+  margin: 0 !important;
+}

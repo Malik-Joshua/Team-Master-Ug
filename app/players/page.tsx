@@ -83,6 +83,11 @@ export default function PlayersPage() {
     height_cm: '',
     weight_kg: '',
     status: 'active',
+    id_number: '',
+    guardian_name: '',
+    guardian_relationship: '',
+    guardian_phone: '',
+    guardian_email: '',
     benchPressPB: '',
     squatPB: '',
     deadliftPB: '',
@@ -416,6 +421,11 @@ export default function PlayersPage() {
           height_cm: playerForm.height_cm ? parseInt(playerForm.height_cm) : undefined,
           weight_kg: playerForm.weight_kg ? parseFloat(playerForm.weight_kg) : undefined,
           status: playerForm.status,
+          id_number: playerForm.id_number,
+          guardian_name: playerForm.guardian_name,
+          guardian_relationship: playerForm.guardian_relationship,
+          guardian_phone: playerForm.guardian_phone,
+          guardian_email: playerForm.guardian_email,
         }),
       })
 
@@ -564,7 +574,7 @@ export default function PlayersPage() {
                   <Button
                     icon={UserPlus}
                     onClick={() => {
-                      setPlayerForm({ name: '', email: '', phone: '', position: '', category: 'forwards', gender: '', jersey_number: '', date_of_birth: '', height_cm: '', weight_kg: '', status: 'active', benchPressPB: '', squatPB: '', deadliftPB: '', pullUpPB: '' })
+                      setPlayerForm({ name: '', email: '', phone: '', position: '', category: 'forwards', gender: '', jersey_number: '', date_of_birth: '', height_cm: '', weight_kg: '', status: 'active', id_number: '', guardian_name: '', guardian_relationship: '', guardian_phone: '', guardian_email: '', benchPressPB: '', squatPB: '', deadliftPB: '', pullUpPB: '' })
                       setShowAddModal(true)
                     }}
                   >
@@ -707,7 +717,7 @@ export default function PlayersPage() {
                     </button>
                     {(user?.role === 'coach' || user?.role === 'asst_coach' || user?.role === 'admin' || user?.role === 'data_admin') && (
                       <>
-                        <button onClick={() => { setSelectedPlayer(player); const pos = positions.find(p => p.value === player.position); setPlayerForm({ name: player.name, email: player.email, phone: player.phone || '', position: player.position || '', category: (pos?.category === 'forwards' || pos?.category === 'backs') ? pos.category : ('forwards' as 'forwards' | 'backs'), gender: (player.gender as '' | 'male' | 'female') || '', jersey_number: '', date_of_birth: '', height_cm: '', weight_kg: '', status: player.status, benchPressPB: '', squatPB: '', deadliftPB: '', pullUpPB: '' }); setShowEditModal(true) }} className="p-2 text-info hover:bg-info/10 rounded-lg transition-colors" title="Edit Player">
+                        <button onClick={() => { setSelectedPlayer(player); const pos = positions.find(p => p.value === player.position); setPlayerForm({ name: player.name, email: player.email, phone: player.phone || '', position: player.position || '', category: (pos?.category === 'forwards' || pos?.category === 'backs') ? pos.category : ('forwards' as 'forwards' | 'backs'), gender: (player.gender as '' | 'male' | 'female') || '', jersey_number: '', date_of_birth: '', height_cm: '', weight_kg: '', status: player.status, id_number: (player as any).id_number || '', guardian_name: (player as any).guardian_name || '', guardian_relationship: (player as any).guardian_relationship || '', guardian_phone: (player as any).guardian_phone || '', guardian_email: (player as any).guardian_email || '', benchPressPB: '', squatPB: '', deadliftPB: '', pullUpPB: '' }); setShowEditModal(true) }} className="p-2 text-info hover:bg-info/10 rounded-lg transition-colors" title="Edit Player">
                           <Edit className="w-4 h-4" />
                         </button>
                         <button onClick={async () => {
@@ -821,7 +831,7 @@ export default function PlayersPage() {
                           </button>
                           {(user?.role === 'coach' || user?.role === 'asst_coach' || user?.role === 'admin' || user?.role === 'data_admin') && (
                             <>
-                              <button onClick={() => { setSelectedPlayer(player); const pos = positions.find(p => p.value === player.position); setPlayerForm({ name: player.name, email: player.email, phone: player.phone || '', position: player.position || '', category: (pos?.category === 'forwards' || pos?.category === 'backs') ? pos.category : ('forwards' as 'forwards' | 'backs'), gender: (player.gender as '' | 'male' | 'female') || '', jersey_number: '', date_of_birth: '', height_cm: '', weight_kg: '', status: player.status, benchPressPB: '', squatPB: '', deadliftPB: '', pullUpPB: '' }); setShowEditModal(true) }} className="p-2 text-info hover:bg-info/10 rounded-lg transition-colors" title="Edit Player">
+                              <button onClick={() => { setSelectedPlayer(player); const pos = positions.find(p => p.value === player.position); setPlayerForm({ name: player.name, email: player.email, phone: player.phone || '', position: player.position || '', category: (pos?.category === 'forwards' || pos?.category === 'backs') ? pos.category : ('forwards' as 'forwards' | 'backs'), gender: (player.gender as '' | 'male' | 'female') || '', jersey_number: '', date_of_birth: '', height_cm: '', weight_kg: '', status: player.status, id_number: (player as any).id_number || '', guardian_name: (player as any).guardian_name || '', guardian_relationship: (player as any).guardian_relationship || '', guardian_phone: (player as any).guardian_phone || '', guardian_email: (player as any).guardian_email || '', benchPressPB: '', squatPB: '', deadliftPB: '', pullUpPB: '' }); setShowEditModal(true) }} className="p-2 text-info hover:bg-info/10 rounded-lg transition-colors" title="Edit Player">
                                 <Edit className="w-4 h-4" />
                               </button>
                               <button onClick={async () => {
@@ -991,6 +1001,36 @@ export default function PlayersPage() {
                   <p className="mt-1 text-xs text-tm-text-3">Sets the men&apos;s or women&apos;s squad.</p>
                 </div>
               </div>
+
+              {/* Registration details — data admin / admin only */}
+              {(user?.role === 'data_admin' || user?.role === 'admin') && (
+                <div className="mt-5 pt-4 border-t border-tm-border space-y-4">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-tm-text-3">Registration details</p>
+                  <div>
+                    <label className="block text-sm font-semibold text-tm-text-1 mb-2">ID / passport number</label>
+                    <input type="text" value={playerForm.id_number} onChange={(e) => setPlayerForm({ ...playerForm, id_number: e.target.value })} placeholder="As on the National ID or passport" className="tm-input" />
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-sm font-semibold text-tm-text-1 mb-2">Guardian / next of kin</label>
+                      <input type="text" value={playerForm.guardian_name} onChange={(e) => setPlayerForm({ ...playerForm, guardian_name: e.target.value })} placeholder="Full name" className="tm-input" />
+                    </div>
+                    <div>
+                      <label className="block text-sm font-semibold text-tm-text-1 mb-2">Relationship</label>
+                      <input type="text" value={playerForm.guardian_relationship} onChange={(e) => setPlayerForm({ ...playerForm, guardian_relationship: e.target.value })} placeholder="e.g. parent" className="tm-input" />
+                    </div>
+                    <div>
+                      <label className="block text-sm font-semibold text-tm-text-1 mb-2">Guardian phone</label>
+                      <input type="tel" value={playerForm.guardian_phone} onChange={(e) => setPlayerForm({ ...playerForm, guardian_phone: e.target.value })} placeholder="Phone" className="tm-input" />
+                    </div>
+                    <div>
+                      <label className="block text-sm font-semibold text-tm-text-1 mb-2">Guardian email</label>
+                      <input type="email" value={playerForm.guardian_email} onChange={(e) => setPlayerForm({ ...playerForm, guardian_email: e.target.value })} placeholder="Email (optional)" className="tm-input" />
+                    </div>
+                  </div>
+                  <p className="text-xs text-tm-text-3">Guardian details are required for players under 18.</p>
+                </div>
+              )}
             </div>
             <div className="p-4 sm:p-6 border-t border-tm-border flex justify-end space-x-3">
               <button onClick={() => setShowEditModal(false)} className="px-6 py-2 border border-tm-border rounded-[6px] font-semibold text-tm-text-1 hover:bg-tm-surface-hover transition-colors" disabled={saving}>
@@ -1103,6 +1143,30 @@ export default function PlayersPage() {
                   <p className="font-semibold text-tm-text-1"><AttendanceStat player={selectedPlayer} /></p>
                 </div>
               </div>
+
+              {/* Registration details (read) — data admin / admin only. */}
+              {(user?.role === 'data_admin' || user?.role === 'admin') && ((selectedPlayer as any).id_number || (selectedPlayer as any).guardian_name) && (
+                <div className="pt-4 border-t border-tm-border grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  {(selectedPlayer as any).id_number && (
+                    <div>
+                      <p className="text-sm text-tm-text-3">ID / passport number</p>
+                      <p className="font-medium text-tm-text-1">{(selectedPlayer as any).id_number}</p>
+                    </div>
+                  )}
+                  {(selectedPlayer as any).guardian_name && (
+                    <div>
+                      <p className="text-sm text-tm-text-3">Guardian / next of kin</p>
+                      <p className="font-medium text-tm-text-1">
+                        {(selectedPlayer as any).guardian_name}
+                        {(selectedPlayer as any).guardian_relationship ? ` · ${(selectedPlayer as any).guardian_relationship}` : ''}
+                      </p>
+                      {((selectedPlayer as any).guardian_phone || (selectedPlayer as any).guardian_email) && (
+                        <p className="text-sm text-tm-text-3">{[(selectedPlayer as any).guardian_phone, (selectedPlayer as any).guardian_email].filter(Boolean).join(' · ')}</p>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
 
               {/* Registration documents — data admin / admin only. Private files;
                   data admin verifies or rejects. */}

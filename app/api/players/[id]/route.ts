@@ -62,6 +62,16 @@ export async function PATCH(
     if (body.status !== undefined) profileData.status = body.status
     // Gender lives on user_profiles (migration 066), so it is a profile update.
     if (body.gender !== undefined) profileData.gender = (body.gender === 'male' || body.gender === 'female') ? body.gender : null
+    // Registration fields (requirement 4, migration 073) live on user_profiles.
+    // Only admin / data_admin may set these (coaches can edit other fields here
+    // but not registration/ID details).
+    if (profile.role === 'admin' || profile.role === 'data_admin') {
+      if (body.id_number !== undefined) profileData.id_number = body.id_number || null
+      if (body.guardian_name !== undefined) profileData.guardian_name = body.guardian_name || null
+      if (body.guardian_relationship !== undefined) profileData.guardian_relationship = body.guardian_relationship || null
+      if (body.guardian_phone !== undefined) profileData.guardian_phone = body.guardian_phone || null
+      if (body.guardian_email !== undefined) profileData.guardian_email = body.guardian_email || null
+    }
 
     if (Object.keys(profileData).length > 0) {
       const { error: profileError } = await supabaseAdmin

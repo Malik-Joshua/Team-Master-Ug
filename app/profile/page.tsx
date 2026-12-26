@@ -184,6 +184,11 @@ export default function ProfilePage() {
     emergency_phone: '',
     birth_date: '',
     gender: '' as '' | 'male' | 'female',
+    id_number: '',
+    guardian_name: '',
+    guardian_relationship: '',
+    guardian_phone: '',
+    guardian_email: '',
   })
 
   useEffect(() => {
@@ -207,6 +212,11 @@ export default function ProfilePage() {
             emergency_phone: profile.emergency_phone || '',
             birth_date: profile.birth_date ? new Date(profile.birth_date).toISOString().split('T')[0] : '',
             gender: (profile.gender === 'male' || profile.gender === 'female') ? profile.gender : '',
+            id_number: profile.id_number || '',
+            guardian_name: profile.guardian_name || '',
+            guardian_relationship: profile.guardian_relationship || '',
+            guardian_phone: profile.guardian_phone || '',
+            guardian_email: profile.guardian_email || '',
           })
 
           // Players have a position (in the players table) used to pick their role card
@@ -265,6 +275,11 @@ export default function ProfilePage() {
           emergency_phone: formData.emergency_phone || null,
         birth_date: formData.birth_date || null,
           gender: formData.gender || null,
+          id_number: formData.id_number || null,
+          guardian_name: formData.guardian_name || null,
+          guardian_relationship: formData.guardian_relationship || null,
+          guardian_phone: formData.guardian_phone || null,
+          guardian_email: formData.guardian_email || null,
         }),
       })
 
@@ -315,6 +330,11 @@ export default function ProfilePage() {
           emergency_phone: profile.emergency_phone || '',
           birth_date: profile.birth_date ? new Date(profile.birth_date).toISOString().split('T')[0] : '',
           gender: (profile.gender === 'male' || profile.gender === 'female') ? profile.gender : '',
+          id_number: profile.id_number || '',
+          guardian_name: profile.guardian_name || '',
+          guardian_relationship: profile.guardian_relationship || '',
+          guardian_phone: profile.guardian_phone || '',
+          guardian_email: profile.guardian_email || '',
         })
 
         if (profile.role === 'player') {
@@ -816,6 +836,29 @@ export default function ProfilePage() {
                 </div>
               )}
 
+              {!editing && user.role === 'player' && (user.id_number || user.guardian_name) && (
+                <>
+                  {user.id_number && (
+                    <div>
+                      <label className="block text-sm font-medium text-tm-text-3 mb-1">ID / passport number</label>
+                      <div className="text-tm-text-1">{user.id_number}</div>
+                    </div>
+                  )}
+                  {user.guardian_name && (
+                    <div>
+                      <label className="block text-sm font-medium text-tm-text-3 mb-1">Guardian / next of kin</label>
+                      <div className="text-tm-text-1">
+                        {user.guardian_name}
+                        {user.guardian_relationship ? ` · ${user.guardian_relationship}` : ''}
+                      </div>
+                      {(user.guardian_phone || user.guardian_email) && (
+                        <div className="text-sm text-tm-text-3">{[user.guardian_phone, user.guardian_email].filter(Boolean).join(' · ')}</div>
+                      )}
+                    </div>
+                  )}
+                </>
+              )}
+
               {editing && (
                 <>
                   <div>
@@ -876,6 +919,61 @@ export default function ProfilePage() {
                     </p>
                   </div>
 
+                  {user.role === 'player' && (
+                    <>
+                      <div className="pt-2 border-t border-tm-border">
+                        <p className="text-xs font-semibold uppercase tracking-wide text-tm-text-3">Registration details</p>
+                      </div>
+                      <div>
+                        <label className="block text-sm font-medium text-tm-text-3 mb-1">ID / passport number</label>
+                        <input
+                          type="text"
+                          value={formData.id_number}
+                          onChange={(e) => setFormData({ ...formData, id_number: e.target.value })}
+                          placeholder="As on your National ID or passport"
+                          className="w-full px-4 py-3 border-2 border-tm-border rounded-lg focus:ring-2 focus:ring-primary focus:border-primary transition-all"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-sm font-medium text-tm-text-3 mb-1">Guardian / next of kin</label>
+                        <input
+                          type="text"
+                          value={formData.guardian_name}
+                          onChange={(e) => setFormData({ ...formData, guardian_name: e.target.value })}
+                          placeholder="Full name"
+                          className="w-full px-4 py-3 border-2 border-tm-border rounded-lg focus:ring-2 focus:ring-primary focus:border-primary transition-all"
+                        />
+                        <p className="text-xs text-tm-text-3 mt-1">Required for players under 18.</p>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <input
+                          type="text"
+                          value={formData.guardian_relationship}
+                          onChange={(e) => setFormData({ ...formData, guardian_relationship: e.target.value })}
+                          placeholder="Relationship (e.g. parent)"
+                          className="w-full px-4 py-3 border-2 border-tm-border rounded-lg focus:ring-2 focus:ring-primary focus:border-primary transition-all"
+                        />
+                        <input
+                          type="tel"
+                          value={formData.guardian_phone}
+                          onChange={(e) => setFormData({ ...formData, guardian_phone: e.target.value })}
+                          placeholder="Guardian phone"
+                          className="w-full px-4 py-3 border-2 border-tm-border rounded-lg focus:ring-2 focus:ring-primary focus:border-primary transition-all"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-sm font-medium text-tm-text-3 mb-1">Guardian email</label>
+                        <input
+                          type="email"
+                          value={formData.guardian_email}
+                          onChange={(e) => setFormData({ ...formData, guardian_email: e.target.value })}
+                          placeholder="Guardian email (optional)"
+                          className="w-full px-4 py-3 border-2 border-tm-border rounded-lg focus:ring-2 focus:ring-primary focus:border-primary transition-all"
+                        />
+                      </div>
+                    </>
+                  )}
+
                   <div className="flex gap-3 pt-4">
                     <button
                       onClick={handleSave}
@@ -894,6 +992,11 @@ export default function ProfilePage() {
                           emergency_phone: user.emergency_phone || '',
                           birth_date: user.birth_date ? new Date(user.birth_date).toISOString().split('T')[0] : '',
                           gender: (user.gender === 'male' || user.gender === 'female') ? user.gender : '',
+                          id_number: user.id_number || '',
+                          guardian_name: user.guardian_name || '',
+                          guardian_relationship: user.guardian_relationship || '',
+                          guardian_phone: user.guardian_phone || '',
+                          guardian_email: user.guardian_email || '',
                         })
                       }}
                       className="px-6 py-3 bg-tm-surface-hover text-tm-text-1 rounded-[6px] font-semibold hover:bg-tm-surface-hover transition-all duration-300"

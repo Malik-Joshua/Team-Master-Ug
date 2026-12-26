@@ -3,8 +3,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { toast } from '@/lib/toast'
 import Layout from '@/components/Layout'
-import { User, Mail, Phone, Shield, Camera, Save, Loader2, FileText } from 'lucide-react'
+import { User, Mail, Phone, Shield, Camera, Save, Loader2, FileText, HeartPulse, FileSignature } from 'lucide-react'
 import PlayerDocuments from '@/components/PlayerDocuments'
+import PlayerMedical from '@/components/PlayerMedical'
+import PlayerConsents from '@/components/PlayerConsents'
 import { createClient } from '@/lib/supabase/client'
 import RefreshButton from '@/components/RefreshButton'
 import RoleCard from '@/components/RoleCard'
@@ -395,6 +397,39 @@ export default function ProfilePage() {
                   Upload your National ID or passport (or a passport photo and proof of address). These are private — only you and the club&apos;s data admin can see them — and the data admin verifies each one.
                 </p>
                 <PlayerDocuments playerId={user.user_id} mode="self" />
+              </div>
+            </div>
+          )}
+
+          {/* Medical info — the player maintains their own; only they, the
+              physio and admins see the full record (coaches see safety flags). */}
+          {user.role === 'player' && (
+            <div className="overflow-hidden rounded-card border border-tm-border bg-tm-surface shadow-soft">
+              <div className="p-5 sm:p-6">
+                <div className="mb-1 flex items-center gap-2">
+                  <HeartPulse className="h-5 w-5 text-tm-secondary" />
+                  <h2 className="text-lg font-semibold text-tm-text-1">Medical info</h2>
+                </div>
+                <p className="mb-4 text-sm text-tm-text-3">
+                  Kept private — visible only to you, the club physio and admins. Coaches see just allergies and conditions for on-field safety.
+                </p>
+                <PlayerMedical playerId={user.user_id} mode="self" />
+              </div>
+            </div>
+          )}
+
+          {/* Consent forms — the player (or a guardian, for minors) grants these. */}
+          {user.role === 'player' && (
+            <div className="overflow-hidden rounded-card border border-tm-border bg-tm-surface shadow-soft">
+              <div className="p-5 sm:p-6">
+                <div className="mb-1 flex items-center gap-2">
+                  <FileSignature className="h-5 w-5 text-tm-secondary" />
+                  <h2 className="text-lg font-semibold text-tm-text-1">Consent forms</h2>
+                </div>
+                <p className="mb-4 text-sm text-tm-text-3">
+                  Please review and grant the club&apos;s consents. If you&apos;re under 18, a parent or guardian completes these.
+                </p>
+                <PlayerConsents playerId={user.user_id} mode="self" />
               </div>
             </div>
           )}

@@ -5,8 +5,10 @@ import { toast } from '@/lib/toast'
 import Layout from '@/components/Layout'
 import ConceptStatCard from '@/components/ConceptStatCard'
 import { PageHeader, Button, Card, StatGrid } from '@/components/ui'
-import { Users, Search, Filter, UserPlus, Eye, Edit, AlertCircle, CheckCircle, X, Save, Dumbbell, Award, RefreshCw, Upload, FileText } from 'lucide-react'
+import { Users, Search, Filter, UserPlus, Eye, Edit, AlertCircle, CheckCircle, X, Save, Dumbbell, Award, RefreshCw, Upload, FileText, HeartPulse, FileSignature } from 'lucide-react'
 import PlayerDocuments from '@/components/PlayerDocuments'
+import PlayerMedical from '@/components/PlayerMedical'
+import PlayerConsents from '@/components/PlayerConsents'
 import { createClient } from '@/lib/supabase/client'
 import PlayerCard from '@/components/PlayerCard'
 import ImportPlayersModal from '@/components/ImportPlayersModal'
@@ -1177,6 +1179,30 @@ export default function PlayersPage() {
                     <h4 className="font-semibold text-tm-text-1">Registration documents</h4>
                   </div>
                   <PlayerDocuments playerId={(selectedPlayer.user_id || selectedPlayer.id) as string} mode="staff" />
+                </div>
+              )}
+
+              {/* Medical — admin/data_admin see the full record (read-only; the
+                  physio edits), coaches see only safety flags. The API enforces
+                  what each role gets. */}
+              {(user?.role === 'data_admin' || user?.role === 'admin' || user?.role === 'coach' || user?.role === 'asst_coach') && (selectedPlayer.user_id || selectedPlayer.id) && (
+                <div className="pt-4 border-t border-tm-border">
+                  <div className="mb-3 flex items-center gap-2">
+                    <HeartPulse className="w-5 h-5 text-tm-secondary" />
+                    <h4 className="font-semibold text-tm-text-1">Medical</h4>
+                  </div>
+                  <PlayerMedical playerId={(selectedPlayer.user_id || selectedPlayer.id) as string} mode="staff" />
+                </div>
+              )}
+
+              {/* Consents — admin/data_admin view + can record (e.g. from a paper form). */}
+              {(user?.role === 'data_admin' || user?.role === 'admin') && (selectedPlayer.user_id || selectedPlayer.id) && (
+                <div className="pt-4 border-t border-tm-border">
+                  <div className="mb-3 flex items-center gap-2">
+                    <FileSignature className="w-5 h-5 text-tm-secondary" />
+                    <h4 className="font-semibold text-tm-text-1">Consent forms</h4>
+                  </div>
+                  <PlayerConsents playerId={(selectedPlayer.user_id || selectedPlayer.id) as string} mode="staff" />
                 </div>
               )}
             </div>

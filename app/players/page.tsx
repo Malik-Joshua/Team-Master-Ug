@@ -5,7 +5,8 @@ import { toast } from '@/lib/toast'
 import Layout from '@/components/Layout'
 import ConceptStatCard from '@/components/ConceptStatCard'
 import { PageHeader, Button, Card, StatGrid } from '@/components/ui'
-import { Users, Search, Filter, UserPlus, Eye, Edit, AlertCircle, CheckCircle, X, Save, Dumbbell, Award, RefreshCw, Upload } from 'lucide-react'
+import { Users, Search, Filter, UserPlus, Eye, Edit, AlertCircle, CheckCircle, X, Save, Dumbbell, Award, RefreshCw, Upload, FileText } from 'lucide-react'
+import PlayerDocuments from '@/components/PlayerDocuments'
 import { createClient } from '@/lib/supabase/client'
 import PlayerCard from '@/components/PlayerCard'
 import ImportPlayersModal from '@/components/ImportPlayersModal'
@@ -1102,6 +1103,18 @@ export default function PlayersPage() {
                   <p className="font-semibold text-tm-text-1"><AttendanceStat player={selectedPlayer} /></p>
                 </div>
               </div>
+
+              {/* Registration documents — data admin / admin only. Private files;
+                  data admin verifies or rejects. */}
+              {(user?.role === 'data_admin' || user?.role === 'admin') && (selectedPlayer.user_id || selectedPlayer.id) && (
+                <div className="pt-4 border-t border-tm-border">
+                  <div className="mb-3 flex items-center gap-2">
+                    <FileText className="w-5 h-5 text-tm-secondary" />
+                    <h4 className="font-semibold text-tm-text-1">Registration documents</h4>
+                  </div>
+                  <PlayerDocuments playerId={(selectedPlayer.user_id || selectedPlayer.id) as string} mode="staff" />
+                </div>
+              )}
             </div>
             <div className="p-4 sm:p-6 border-t border-tm-border flex justify-end">
               <button onClick={() => setShowViewModal(false)} className="px-6 py-2 bg-tm-secondary text-tm-on-secondary rounded-[6px] font-semibold hover:opacity-90 transition-colors">

@@ -3,7 +3,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { toast } from '@/lib/toast'
 import Layout from '@/components/Layout'
-import { User, Mail, Phone, Shield, Camera, Save, Loader2 } from 'lucide-react'
+import { User, Mail, Phone, Shield, Camera, Save, Loader2, FileText } from 'lucide-react'
+import PlayerDocuments from '@/components/PlayerDocuments'
 import { createClient } from '@/lib/supabase/client'
 import RefreshButton from '@/components/RefreshButton'
 import RoleCard from '@/components/RoleCard'
@@ -360,6 +361,23 @@ export default function ProfilePage() {
           <div className="max-w-4xl mx-auto space-y-6">
           {/* Role card — a morale boost reminding players/coaches why their role matters */}
           <RoleCard role={user.role} position={position} />
+
+          {/* Registration documents — players upload their own ID; only they and
+              the club's data admin/admin can see them (private, verified). */}
+          {user.role === 'player' && (
+            <div className="overflow-hidden rounded-card border border-tm-border bg-tm-surface shadow-soft">
+              <div className="p-5 sm:p-6">
+                <div className="mb-1 flex items-center gap-2">
+                  <FileText className="h-5 w-5 text-tm-secondary" />
+                  <h2 className="text-lg font-semibold text-tm-text-1">Registration documents</h2>
+                </div>
+                <p className="mb-4 text-sm text-tm-text-3">
+                  Upload your National ID or passport (or a passport photo and proof of address). These are private — only you and the club&apos;s data admin can see them — and the data admin verifies each one.
+                </p>
+                <PlayerDocuments playerId={user.user_id} mode="self" />
+              </div>
+            </div>
+          )}
 
         {/* Club membership card — shows the full club crest so members feel part of the club */}
         <div className="overflow-hidden rounded-card border border-tm-border bg-tm-surface shadow-soft">

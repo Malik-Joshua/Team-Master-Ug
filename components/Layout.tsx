@@ -9,6 +9,7 @@ import Sidebar from './Sidebar'
 import TopBar from './TopBar'
 import AIAssistant from './AIAssistant'
 import ModalScrollLock from './ModalScrollLock'
+import { getActiveSeasonYear, seasonSpanLabel } from '@/lib/season'
 
 interface LayoutProps {
   children: React.ReactNode
@@ -56,7 +57,10 @@ function LayoutContent({ children, pageTitle, transparentBackground }: LayoutPro
             // the source of truth (so the admin's latest colour choice wins).
             const { data: settings, error: settingsError } = await supabase
               .from('club_settings')
-              .select('primary_color, secondary_color, club_nickname, badge_url, league')
+              // '*' so we also pick up season_start_month + current_season_year
+              // (the latter only exists after migration 075) without erroring
+              // when a column is absent — used for the active-season label.
+              .select('*')
               .order('updated_at', { ascending: false, nullsFirst: false })
               .order('created_at', { ascending: false })
               .limit(1)
@@ -196,6 +200,10 @@ function LayoutContent({ children, pageTitle, transparentBackground }: LayoutPro
           userName={user.name}
           userRole={user.role}
           userAvatar={user.profile_picture_url}
+          seasonLabel={seasonSpanLabel(
+            clubSettings?.season_start_month,
+            getActiveSeasonYear(clubSettings?.current_season_year, clubSettings?.season_start_month),
+          )}
         />
         <main className="max-w-container mx-auto px-3 sm:px-4 md:px-6 lg:px-8 py-6 sm:py-8">
           {children}

@@ -127,6 +127,21 @@ export function getCurrentSeasonYear(seasonStartMonth: string | null | undefined
 }
 
 /**
+ * The club's ACTIVE season year. Prefers the admin-set current_season_year
+ * (club_settings, migration 075); falls back to the calendar-derived value when
+ * it has never been set. This is the single source of truth for "what season is
+ * it now" once rollover is in use, while staying correct beforehand.
+ */
+export function getActiveSeasonYear(
+  currentSeasonYear: number | null | undefined,
+  seasonStartMonth: string | null | undefined,
+  now: Date = new Date(),
+): number {
+  if (typeof currentSeasonYear === 'number' && Number.isFinite(currentSeasonYear)) return currentSeasonYear
+  return getCurrentSeasonYear(seasonStartMonth, now)
+}
+
+/**
  * Season start-years to offer in a selector: every season from the earliest
  * date given up to the current one, newest first. Always includes the current
  * season even with no data, so the selector is never empty.

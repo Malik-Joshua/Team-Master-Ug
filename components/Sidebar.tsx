@@ -28,6 +28,7 @@ import {
   ShieldCheck,
   History,
   FileCheck,
+  CalendarClock,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useSidebar } from '@/contexts/SidebarContext'
@@ -61,6 +62,7 @@ const navigationItems: NavItem[] = [
   { section: 'club', name: 'Reports', href: '/reports', icon: FileText, roles: ['data_admin', 'finance_admin', 'admin', 'club_captain'] },
   { section: 'club', name: 'Legacy data', href: '/legacy', icon: History, roles: ['admin', 'data_admin', 'coach', 'asst_coach'] },
   { section: 'club', name: 'Document review', href: '/document-review', icon: FileCheck, roles: ['admin', 'data_admin'] },
+  { section: 'club', name: 'Season', href: '/season', icon: CalendarClock, roles: ['admin'] },
   { section: 'club', name: 'Staff', href: '/staff', icon: UserCircle, roles: ['admin'] },
   { section: 'club', name: 'Settings', href: '/settings', icon: Settings },
 ]

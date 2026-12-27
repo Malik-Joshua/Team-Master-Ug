@@ -12,9 +12,10 @@ interface TopBarProps {
   userName: string
   userRole: string
   userAvatar?: string
+  seasonLabel?: string
 }
 
-export default function TopBar({ title, userName, userRole, userAvatar }: TopBarProps) {
+export default function TopBar({ title, userName, userRole, userAvatar, seasonLabel }: TopBarProps) {
   const [notificationsOpen, setNotificationsOpen] = useState(false)
   const { notifications, unreadCount, markAsRead, markAllAsRead, refreshNotifications, deleteNotification, clearAllNotifications } = useNotifications()
   const router = useRouter()
@@ -117,7 +118,7 @@ export default function TopBar({ title, userName, userRole, userAvatar }: TopBar
       <div className="flex-1 min-w-0">
         <h1 className="text-[14px] sm:text-[15px] font-medium mb-[1px] leading-tight line-clamp-2" style={{ color: 'var(--tm-text-1)' }}>{getGreeting()}, {userName} 👋</h1>
         <p className="text-[11px] sm:text-[12px] leading-tight truncate" style={{ color: 'var(--tm-text-3)' }}>
-          {formatDate()}<span className="hidden sm:inline"> · Season 2026</span>
+          {formatDate()}{seasonLabel && <span className="hidden sm:inline"> · Season {seasonLabel}</span>}
         </p>
       </div>
 

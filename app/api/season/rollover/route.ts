@@ -24,10 +24,11 @@ async function loadContext(admin: any) {
   const current = getActiveSeasonYear(club?.current_season_year, seasonStartMonth)
   const next = current + 1
 
-  // Players + their squad placement (players table) and DOB/gender (user_profiles).
+  // Players: identity/status/gender from user_profiles (DOB there is `birth_date`),
+  // squad placement + authoritative `date_of_birth` from the players table.
   const [{ data: profiles }, { data: players }] = await Promise.all([
-    admin.from('user_profiles').select('user_id, name, status, gender, date_of_birth').eq('role', 'player'),
-    admin.from('players').select('user_id, squad_age_group, squad_gender'),
+    admin.from('user_profiles').select('user_id, name, status, gender, birth_date').eq('role', 'player'),
+    admin.from('players').select('user_id, squad_age_group, squad_gender, date_of_birth'),
   ])
   const squadBy = new Map((players || []).map((p: any) => [p.user_id, p]))
 
@@ -39,9 +40,10 @@ function computeProposals(ctx: any): { moves: ProposedMove[]; leavers: any[] } {
   const leavers: any[] = []
   for (const p of ctx.profiles) {
     const squad: any = ctx.squadBy.get(p.user_id) || {}
+    const dob = squad.date_of_birth || p.birth_date
     const gender = squad.squad_gender || p.gender || null
-    const currentAgeGroup = squad.squad_age_group || ageGroupFor(p.date_of_birth, ctx.current, ctx.cutoffMonth, ctx.cutoffDay)
-    const newAgeGroup = ageGroupFor(p.date_of_birth, ctx.next, ctx.cutoffMonth, ctx.cutoffDay)
+    const currentAgeGroup = squad.squad_age_group || ageGroupFor(dob, ctx.current, ctx.cutoffMonth, ctx.cutoffDay)
+    const newAgeGroup = ageGroupFor(dob, ctx.next, ctx.cutoffMonth, ctx.cutoffDay)
     if (newAgeGroup && newAgeGroup !== currentAgeGroup) {
       moves.push({
         playerId: p.user_id, name: p.name || 'Unnamed player',

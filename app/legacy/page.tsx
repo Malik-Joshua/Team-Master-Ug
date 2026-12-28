@@ -600,7 +600,8 @@ export default function LegacyDataPage() {
         <LegacyImportModal
           category={tab}
           season={activeSeason}
-          seasonLabel={seasonSpanLabel(seasonMonth, activeSeason)}
+          seasonYears={seasonYears}
+          seasonMonth={seasonMonth}
           players={players}
           onClose={() => setShowImport(false)}
           onImported={loadRows}

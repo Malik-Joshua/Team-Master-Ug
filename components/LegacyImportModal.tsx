@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { X, Upload, Download, CheckCircle2, AlertCircle } from 'lucide-react'
 import { readTabularFile } from '@/lib/tabular-import'
+import { seasonSpanLabel } from '@/lib/season'
 import { toast } from '@/lib/toast'
 
 export type LegacyImportCategory = 'players' | 'club' | 'fixtures'
@@ -11,7 +12,8 @@ interface PlayerOption { user_id: string; name: string }
 interface Props {
   category?: LegacyImportCategory
   season: number
-  seasonLabel: string
+  seasonYears: number[]
+  seasonMonth: string | null
   players: PlayerOption[]
   onClose: () => void
   onImported: () => void
@@ -21,10 +23,12 @@ const norm = (s: string) => s.trim().toLowerCase().replace(/[\s\-]+/g, '_')
 const toInt = (v: any) => Math.max(0, Math.floor(Number(String(v ?? '').replace(/[^0-9.\-]/g, '')) || 0))
 const toText = (v: any) => String(v ?? '').trim()
 
-// Pull a 4-digit start year out of a season cell: "2023", "2023/24", "2023-2024" → 2023
-function toSeasonYear(v: any, fallback: number): number {
+// Pull a 4-digit start year out of a season cell ("2023", "2023/24",
+// "2023-2024" → 2023), or null when the cell has no year (→ use the chosen
+// season as the fallback at import time).
+function toSeasonYearOrNull(v: any): number | null {
   const m = String(v ?? '').match(/\d{4}/)
-  return m ? parseInt(m[0], 10) : fallback
+  return m ? parseInt(m[0], 10) : null
 }
 
 // Coerce a date cell to YYYY-MM-DD (accepts that form, or anything Date can parse)
@@ -69,12 +73,18 @@ const RESULTS = ['win', 'loss', 'draw']
 
 type AnyRow = Record<string, any>
 
-export default function LegacyImportModal({ category = 'players', season, seasonLabel, players, onClose, onImported }: Props) {
+export default function LegacyImportModal({ category = 'players', season, seasonYears, seasonMonth, players, onClose, onImported }: Props) {
   const [rows, setRows] = useState<AnyRow[]>([])
   const [fileName, setFileName] = useState('')
   const [parseError, setParseError] = useState<string | null>(null)
   const [importing, setImporting] = useState(false)
   const [results, setResults] = useState<{ saved: number; failed: number } | null>(null)
+  // The season the user is recording for (defaults to the page's season, but
+  // can be changed here at import time). Club/fixtures rows that carry their own
+  // Season column override it; blank ones fall back to this.
+  const [selectedSeason, setSelectedSeason] = useState<number>(season)
+  const years = seasonYears.length ? seasonYears : [season]
+  const seasonLabel = seasonSpanLabel(seasonMonth, selectedSeason)
 
   const byName = new Map(players.map((p) => [p.name.trim().toLowerCase(), p.user_id]))
 
@@ -132,7 +142,7 @@ export default function LegacyImportModal({ category = 'players', season, season
         for (const f of PLAYER_FIELDS) fieldIdx[f] = col(PLAYER_ALIASES[f])
         for (const r of raw.slice(1)) {
           const name = toText(r[nameIdx]); if (!name) continue
-          const row: AnyRow = { name, player_id: byName.get(name.toLowerCase()) || null, season_year: season }
+          const row: AnyRow = { name, player_id: byName.get(name.toLowerCase()) || null }
           for (const f of PLAYER_FIELDS) row[f] = fieldIdx[f] >= 0 ? toInt(r[fieldIdx[f]]) : 0
           out.push(row)
         }
@@ -145,7 +155,7 @@ export default function LegacyImportModal({ category = 'players', season, season
           const hasAny = CLUB_FIELDS.some((f) => fieldIdx[f] >= 0 && toText(r[fieldIdx[f]]) !== '')
           const honours = honoursIdx >= 0 ? toText(r[honoursIdx]) : ''
           if (!hasAny && !honours) continue
-          const row: AnyRow = { season_year: seasonIdx >= 0 ? toSeasonYear(r[seasonIdx], season) : season, honours: honours || null }
+          const row: AnyRow = { season_year: seasonIdx >= 0 ? toSeasonYearOrNull(r[seasonIdx]) : null, honours: honours || null }
           for (const f of CLUB_FIELDS) row[f] = fieldIdx[f] >= 0 ? toInt(r[fieldIdx[f]]) : 0
           out.push(row)
         }
@@ -178,7 +188,7 @@ export default function LegacyImportModal({ category = 'players', season, season
             score_our_team, score_opponent,
             venue: venueIdx >= 0 ? (toText(r[venueIdx]) || null) : null,
             notes: notesIdx >= 0 ? (toText(r[notesIdx]) || null) : null,
-            season_year: seasonIdx >= 0 ? toSeasonYear(r[seasonIdx], season) : season,
+            season_year: seasonIdx >= 0 ? toSeasonYearOrNull(r[seasonIdx]) : null,
           })
         }
       }
@@ -196,7 +206,12 @@ export default function LegacyImportModal({ category = 'players', season, season
     let saved = 0, failed = 0
     for (const r of rows) {
       try {
-        const body = category === 'players' ? { ...r, player_name: r.name } : r
+        // Resolve the season: players always use the chosen season; club/fixtures
+        // use their own Season column when present, else fall back to it.
+        const season_year = category === 'players' ? selectedSeason : (r.season_year ?? selectedSeason)
+        const body = category === 'players'
+          ? { ...r, player_name: r.name, season_year }
+          : { ...r, season_year }
         const res = await fetch(CONFIG.endpoint, {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(body),
@@ -222,6 +237,19 @@ export default function LegacyImportModal({ category = 'players', season, season
 
         <div className="p-5 space-y-4">
           <p className="text-sm text-tm-text-3">{CONFIG.blurb}</p>
+
+          {/* Season to record for — defaults to the page's season, change here. */}
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="text-sm font-medium text-tm-text-2">Recording for season</label>
+            <select
+              value={selectedSeason}
+              onChange={(e) => setSelectedSeason(parseInt(e.target.value, 10))}
+              className="rounded-[6px] bg-tm-surface border border-tm-border text-tm-text-1 text-sm px-3 py-1.5"
+            >
+              {years.map((y) => <option key={y} value={y}>{seasonSpanLabel(seasonMonth, y)}</option>)}
+            </select>
+            {category !== 'players' && <span className="text-xs text-tm-text-3">— rows with their own Season column keep that season</span>}
+          </div>
 
           <div className="flex flex-wrap items-center gap-3">
             <label className="inline-flex items-center gap-2 cursor-pointer rounded-[6px] bg-tm-secondary text-tm-on-secondary px-4 py-2 text-sm font-medium hover:opacity-90">
@@ -271,7 +299,7 @@ export default function LegacyImportModal({ category = 'players', season, season
                       <tbody>
                         {rows.map((r, i) => (
                           <tr key={i} className="border-t border-tm-border/50">
-                            <td className="px-3 py-1.5 text-tm-text-1">{r.season_year}</td>
+                            <td className="px-3 py-1.5 text-tm-text-1">{seasonSpanLabel(seasonMonth, r.season_year ?? selectedSeason)}</td>
                             <td className="px-3 py-1.5 text-tm-text-2">{r.played}</td>
                             <td className="px-3 py-1.5 text-tm-text-2">{r.won}</td>
                             <td className="px-3 py-1.5 text-tm-text-2">{r.drawn}</td>

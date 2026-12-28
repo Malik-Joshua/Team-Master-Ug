@@ -153,10 +153,12 @@ export async function POST(request: NextRequest) {
       pointsAgainst += m.score_opponent || 0
     }
 
-    // Write snapshots (upsert → re-running replaces). This is the first write, so
-    // a missing table surfaces here as the migration guard.
-    const { error: psErr } = await admin.from('season_player_snapshots')
-      .upsert(playerSnapshots, { onConflict: 'season_year,player_id' })
+    // Replace any existing snapshots for this season, then insert fresh ones.
+    // (Delete-then-insert rather than upsert: the player uniqueness index is
+    // partial — WHERE player_id IS NOT NULL — which can't be an ON CONFLICT
+    // target.) This is the first write, so a missing table surfaces here.
+    await admin.from('season_player_snapshots').delete().eq('season_year', current)
+    const { error: psErr } = await admin.from('season_player_snapshots').insert(playerSnapshots)
     if (psErr) {
       if (isMissingSeasonTables(psErr)) return NextResponse.json({ error: 'Run migration 075_season_rollover.sql first.', migrationNeeded: true }, { status: 400 })
       throw psErr

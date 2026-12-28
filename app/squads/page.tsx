@@ -26,6 +26,7 @@ interface Player {
   games_played?: number
   sessions_attended?: number
   sessions_total?: number
+  has_legacy?: boolean
 }
 
 const roleLabel = (r: string) => (r === 'asst_coach' ? 'Asst. Coach' : 'Coach')
@@ -304,8 +305,8 @@ export default function SquadsPage() {
                           <p className="text-[10px] uppercase tracking-wider text-tm-text-3">Attend.</p>
                           <p className="text-sm font-bold text-tm-text-1">{rate == null ? '—' : `${rate}%`}</p>
                         </div>
-                        <div className="rounded-lg bg-tm-surface px-2 py-2 text-center">
-                          <p className="text-[10px] uppercase tracking-wider text-tm-text-3">Caps</p>
+                        <div className="rounded-lg bg-tm-surface px-2 py-2 text-center" title={p.has_legacy ? 'Career caps — includes pre-TeamMaster club history' : undefined}>
+                          <p className="text-[10px] uppercase tracking-wider text-tm-text-3">Caps{p.has_legacy ? ' *' : ''}</p>
                           <p className="text-sm font-bold text-tm-text-1">{p.games_played || 0}</p>
                         </div>
                       </div>
@@ -321,6 +322,9 @@ export default function SquadsPage() {
                   )
                 })}
               </div>
+            )}
+            {selectedPlayers.some((p) => p.has_legacy) && (
+              <p className="mt-3 text-xs text-tm-text-3">* Caps include pre-TeamMaster club history, so they match the player&apos;s true career total. Attendance is this season only.</p>
             )}
           </div>
         )}

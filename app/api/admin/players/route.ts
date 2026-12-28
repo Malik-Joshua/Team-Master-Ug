@@ -5,6 +5,7 @@ import { formatPlayerNumber } from '@/lib/playerNumber'
 import { ageGroupFor, getCurrentSeasonYear } from '@/lib/ageGroups'
 import { effectiveSquad } from '@/lib/squads'
 import { getCoachSquadKeys } from '@/lib/squadCoaches'
+import { getLegacyPlayerTotals } from '@/lib/legacyStats'
 
 export const dynamic = 'force-dynamic'
 
@@ -213,10 +214,19 @@ export async function GET(request: NextRequest) {
     const cutoffDay = clubRow?.age_cutoff_day ?? 1
     const seasonYear = getCurrentSeasonYear(clubRow?.season_start_month)
 
+    // Legacy baselines (pre-TeamMaster history) folded into each player's
+    // totals so caps/tries/tackles/attendance everywhere reflect the player's
+    // REAL career numbers — matching the dashboard's "incl. club history".
+    // Keyed by player_id; empty (no-op) before migration 070.
+    const legacyTotals = await getLegacyPlayerTotals(supabaseAdmin, {
+      playerIds: validPlayers.map((p: any) => p.user_id).filter(Boolean),
+    })
+
     // Format players data (using validPlayers instead of players)
     const formattedPlayers = validPlayers.map((player: any) => {
       const details = playerDetailsMap[player.user_id] || {}
       const playerStats = statsByPlayer.get(player.user_id)
+      const legacy = legacyTotals[player.user_id]
       const ageGroup = ageGroupFor(details.date_of_birth || player.birth_date, seasonYear, cutoffMonth, cutoffDay)
       // Person-level gender (user_profiles, migration 066) wins; fall back to
       // any legacy players.gender (migration 065).
@@ -256,11 +266,17 @@ export async function GET(request: NextRequest) {
         height_cm: details.height_cm || null,
         weight_kg: details.weight_kg || null,
         status: player.status || 'active',
-        games_played: playerStats ? playerStats.matchIds.size : 0,
-        tries: playerStats ? playerStats.tries : 0,
-        tackles: playerStats ? playerStats.tackles : 0,
+        // Career counting stats include legacy baselines (the "real" totals,
+        // matching the dashboard). Attendance stays live — it's an operational
+        // rate for current commitment, and legacy session semantics differ.
+        games_played: (playerStats ? playerStats.matchIds.size : 0) + (legacy?.caps ?? 0),
+        tries: (playerStats ? playerStats.tries : 0) + (legacy?.tries ?? 0),
+        tackles: (playerStats ? playerStats.tackles : 0) + (legacy?.tackles_made ?? 0),
         sessions_attended: attendanceByPlayer.get(player.user_id)?.present ?? 0,
         sessions_total: attendanceByPlayer.get(player.user_id)?.total ?? 0,
+        // True when legacy history is folded into the career totals above, so
+        // the UI can mark caps/tries/tackles as including club history.
+        has_legacy: !!legacy && ((legacy.caps ?? 0) + (legacy.tries ?? 0) + (legacy.tackles_made ?? 0)) > 0,
       }
     }) || []
 

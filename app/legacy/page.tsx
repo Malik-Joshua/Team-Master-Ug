@@ -6,7 +6,7 @@ import { createClient } from '@/lib/supabase/client'
 import { Button } from '@/components/ui'
 import { toast } from '@/lib/toast'
 import { confirmUser } from '@/lib/confirm'
-import { seasonSpanLabel, getCurrentSeasonYear } from '@/lib/season'
+import { seasonSpanLabel, getCurrentSeasonYear, getActiveSeasonYear } from '@/lib/season'
 import LegacyImportModal from '@/components/LegacyImportModal'
 import LegacyScanModal from '@/components/LegacyScanModal'
 import { History, Trophy, Users, Save, Trash2, Pencil, X, AlertTriangle, Archive, Upload, ScanLine, CalendarDays, Link2 as LinkIcon, Eye, Search } from 'lucide-react'
@@ -89,8 +89,12 @@ export default function LegacyDataPage() {
   const [loading, setLoading] = useState(true)
   const [tab, setTab] = useState<Tab>('players')
   const [seasonMonth, setSeasonMonth] = useState<string | null>(null)
+  const [currentSeasonYear, setCurrentSeasonYear] = useState<number | null>(null)
   const [activeSeason, setActiveSeason] = useState<number>(getCurrentSeasonYear(null) - 1)
   const [migrationNeeded, setMigrationNeeded] = useState(false)
+  // Completed-TeamMaster-season history (rollover snapshots + real fixtures) for
+  // the selected season — distinct from the manually-entered legacy rows.
+  const [history, setHistory] = useState<{ clubSnapshot: any; playerSnapshots: any[]; fixtures: any[] } | null>(null)
 
   const [players, setPlayers] = useState<PlayerOption[]>([])
   const [playerRows, setPlayerRows] = useState<PlayerRow[]>([])
@@ -115,8 +119,10 @@ export default function LegacyDataPage() {
   const [search, setSearch] = useState('')
 
   // Season options: PAST seasons only (strictly before the live season), newest
-  // first. Legacy never describes the current/live season — TeamMaster tracks it.
-  const liveSeason = getCurrentSeasonYear(seasonMonth)
+  // first. Legacy never describes the current/live season — TeamMaster tracks
+  // it. "Live" follows the admin-set (rolled-over) season, so a season becomes
+  // selectable here the moment it's rolled over.
+  const liveSeason = getActiveSeasonYear(currentSeasonYear, seasonMonth)
   const seasonYears: number[] = []
   for (let y = liveSeason - 1; y >= liveSeason - 15; y--) seasonYears.push(y)
 
@@ -147,11 +153,12 @@ export default function LegacyDataPage() {
     if (!profile || !['admin', 'data_admin', 'coach', 'asst_coach'].includes(profile.role)) { setLoading(false); return }
 
     const { data: club } = await supabase
-      .from('club_settings').select('season_start_month')
+      .from('club_settings').select('*')
       .order('updated_at', { ascending: false, nullsFirst: false }).limit(1).maybeSingle()
     setSeasonMonth(club?.season_start_month || null)
-    // Default to the most recent PAST season (live season minus one).
-    const cur = getCurrentSeasonYear(club?.season_start_month || null) - 1
+    setCurrentSeasonYear(typeof club?.current_season_year === 'number' ? club.current_season_year : null)
+    // Default to the most recent PAST season (active/live season minus one).
+    const cur = getActiveSeasonYear(club?.current_season_year, club?.season_start_month || null) - 1
     setActiveSeason(cur)
     setPForm(emptyPlayerForm(cur))
     setCForm(emptyClubForm(cur))
@@ -187,6 +194,20 @@ export default function LegacyDataPage() {
     setCForm((f) => (f.id ? f : { ...f, season_year: activeSeason }))
     setMForm((f) => (f.id ? f : { ...f, season_year: activeSeason }))
   }, [activeSeason])
+
+  // Load the completed-TeamMaster-season history (rollover snapshots + real
+  // fixtures) for the selected season, so a season played inside TeamMaster
+  // shows its actual records here too — not only hand-entered legacy rows.
+  useEffect(() => {
+    if (!canView) return
+    let cancelled = false
+    setHistory(null)
+    fetch(`/api/legacy/season-history?season=${activeSeason}`)
+      .then((r) => r.json())
+      .then((d) => { if (!cancelled && d && !d.error) setHistory({ clubSnapshot: d.clubSnapshot || null, playerSnapshots: d.playerSnapshots || [], fixtures: d.fixtures || [] }) })
+      .catch(() => {})
+    return () => { cancelled = true }
+  }, [activeSeason, canView])
 
   async function savePlayer() {
     if (!pForm.player_name.trim() && !pForm.player_id) { toast('Pick a player or type a name.', 'warning'); return }
@@ -337,6 +358,11 @@ export default function LegacyDataPage() {
             )}
           </div>
         </div>
+
+        {/* Completed-TeamMaster-season records (rollover snapshots + real
+            fixtures) for the selected season — read-only, distinct from the
+            hand-entered legacy rows below. */}
+        <CompletedSeasonPanel tab={tab} history={history} label={seasonSpanLabel(seasonMonth, activeSeason)} seasonMonth={seasonMonth} />
 
         {tab === 'players' ? (
           <>
@@ -665,6 +691,88 @@ function LinkPlayerModal({ row, players, seasonLabel, onClose, onLink }: {
           </div>
         </div>
       </div>
+    </div>
+  )
+}
+
+// Read-only panel showing a season the club actually PLAYED in TeamMaster:
+// rollover snapshots (club record + per-player totals) and the real fixtures.
+// Distinct from the hand-entered legacy rows. Renders only when that season has
+// data for the active tab, so empty past seasons stay uncluttered.
+function CompletedSeasonPanel({ tab, history, label, seasonMonth }: { tab: Tab; history: { clubSnapshot: any; playerSnapshots: any[]; fixtures: any[] } | null; label: string; seasonMonth: string | null }) {
+  if (!history) return null
+  const hasForTab =
+    (tab === 'players' && history.playerSnapshots.length > 0) ||
+    (tab === 'club' && !!history.clubSnapshot) ||
+    (tab === 'fixtures' && history.fixtures.length > 0)
+  if (!hasForTab) return null
+
+  const resultTone = (r: string | null) => r === 'win' || r === 'W' ? 'text-green-400' : r === 'loss' || r === 'L' ? 'text-red-400' : 'text-tm-text-3'
+  const resultText = (r: string | null) => r === 'win' ? 'W' : r === 'loss' ? 'L' : r === 'draw' ? 'D' : (r || '–')
+  const thCls = 'text-left text-xs font-semibold text-tm-text-3 uppercase px-3 py-2'
+  const tdCls = 'px-3 py-2 text-sm text-tm-text-2'
+
+  return (
+    <div className="rounded-[10px] border border-tm-secondary/30 bg-tm-secondary/5 overflow-hidden">
+      <div className="flex items-center gap-2 px-4 py-2.5 border-b border-tm-secondary/20">
+        <Archive className="w-4 h-4 text-tm-secondary" />
+        <span className="text-sm font-semibold text-tm-text-1">Completed {label} season</span>
+        <span className="text-xs text-tm-text-3">· recorded in TeamMaster</span>
+      </div>
+
+      {tab === 'club' && history.clubSnapshot && (() => {
+        const c = history.clubSnapshot
+        const cells: [string, any][] = [['Played', c.played], ['Won', c.won], ['Drawn', c.drawn], ['Lost', c.lost], ['Points for', c.points_for], ['Points against', c.points_against], ['Tries', c.tries_for], ['Players', c.player_count]]
+        return (
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-px bg-tm-border/40">
+            {cells.map(([k, v]) => (
+              <div key={k} className="bg-tm-surface px-3 py-2.5">
+                <div className="text-xs text-tm-text-3 uppercase">{k}</div>
+                <div className="text-lg font-semibold text-tm-text-1">{v ?? 0}</div>
+              </div>
+            ))}
+          </div>
+        )
+      })()}
+
+      {tab === 'players' && history.playerSnapshots.length > 0 && (
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[640px]">
+            <thead className="bg-tm-surface-hover/50">
+              <tr><th className={thCls}>Player</th><th className={thCls}>Squad</th><th className={thCls}>Games</th><th className={thCls}>Tries</th><th className={thCls}>Tackles</th><th className={thCls}>Attendance</th></tr>
+            </thead>
+            <tbody className="divide-y divide-tm-border/40">
+              {history.playerSnapshots.map((p) => (
+                <tr key={p.id}>
+                  <td className={tdCls + ' font-medium text-tm-text-1'}>{p.player_name}</td>
+                  <td className={tdCls}>{p.squad_age_group || '–'}{p.squad_gender ? ` ${p.squad_gender}` : ''}</td>
+                  <td className={tdCls}>{p.games ?? 0}</td>
+                  <td className={tdCls}>{p.tries ?? 0}</td>
+                  <td className={tdCls}>{p.tackles ?? 0}</td>
+                  <td className={tdCls}>{(p.present ?? 0)}/{(p.sessions ?? 0)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {tab === 'fixtures' && history.fixtures.length > 0 && (
+        <div className="divide-y divide-tm-border/40">
+          {history.fixtures.map((m) => (
+            <div key={m.id} className="flex items-center gap-3 px-4 py-2.5">
+              <span className={`text-sm font-bold w-5 ${resultTone(m.result)}`}>{resultText(m.result)}</span>
+              <div className="flex-1 min-w-0">
+                <div className="text-sm font-medium text-tm-text-1 truncate">vs {m.opponent}</div>
+                <div className="text-xs text-tm-text-3">{m.match_date ? new Date(m.match_date).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) : ''}{m.tournament_type ? ` · ${String(m.tournament_type).replace('_', ' ')}` : ''}{m.venue ? ` · ${m.venue}` : ''}</div>
+              </div>
+              {(m.score_our_team != null || m.score_opponent != null) && (
+                <span className="text-sm font-semibold text-tm-text-2 tabular-nums">{m.score_our_team ?? 0}–{m.score_opponent ?? 0}</span>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   )
 }

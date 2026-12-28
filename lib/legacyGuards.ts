@@ -4,7 +4,7 @@
 //   2. One-method-per-season — a season's club record is carried EITHER as a
 //      club-record baseline OR as detailed past fixtures, never both.
 //   3. Duplicate detection — stable keys so re-entry updates instead of piling up.
-import { getCurrentSeasonYear } from '@/lib/season'
+import { getCurrentSeasonYear, getActiveSeasonYear } from '@/lib/season'
 
 // Normalise a person/opponent name for duplicate matching: trim, collapse inner
 // whitespace, lowercase. "  John   Okello " and "John Okello" collide.
@@ -12,13 +12,15 @@ export function normalizeName(name: string): string {
   return String(name || '').trim().replace(/\s+/g, ' ').toLowerCase()
 }
 
-// The club's current live season year. Legacy entries must be strictly before it.
+// The club's current live season year. Legacy entries must be strictly before
+// it. Uses the admin-set current_season_year (so a rolled-over season counts as
+// past immediately), falling back to the calendar when it's unset.
 export async function getLiveSeasonYear(admin: any): Promise<number> {
   try {
     const { data } = await admin
-      .from('club_settings').select('season_start_month')
+      .from('club_settings').select('*')
       .order('updated_at', { ascending: false, nullsFirst: false }).limit(1).maybeSingle()
-    return getCurrentSeasonYear(data?.season_start_month || null)
+    return getActiveSeasonYear(data?.current_season_year, data?.season_start_month || null)
   } catch {
     return getCurrentSeasonYear(null)
   }

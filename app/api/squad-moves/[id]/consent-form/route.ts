@@ -55,88 +55,141 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
     const { data: profile } = await sa.from('user_profiles')
       .select('name, birth_date, guardian_name, guardian_relationship, guardian_phone, guardian_email')
       .eq('user_id', req.player_user_id).maybeSingle()
+    // DOB may live on players.date_of_birth rather than user_profiles.birth_date.
+    const { data: playerRow } = await sa.from('players').select('date_of_birth').eq('user_id', req.player_user_id).maybeSingle()
+    const dob = profile?.birth_date || playerRow?.date_of_birth || null
 
     // Club branding (best-effort).
     let clubName = 'Rugby Club'
     let primaryColor = '#1A1A2E'
+    let secondaryColor = '#C8A24B'
     try {
-      const { data: club } = await sa.from('club_settings').select('club_nickname, primary_color').limit(1).maybeSingle()
+      const { data: club } = await sa.from('club_settings').select('club_nickname, primary_color, secondary_color').limit(1).maybeSingle()
       if (club?.club_nickname) clubName = club.club_nickname
       if (club?.primary_color) primaryColor = club.primary_color
+      if (club?.secondary_color) secondaryColor = club.secondary_color
     } catch { /* branding best-effort */ }
 
-    const hex = primaryColor.replace('#', '')
-    const pr = parseInt(hex.substring(0, 2), 16) || 26
-    const pg = parseInt(hex.substring(2, 4), 16) || 26
-    const pb = parseInt(hex.substring(4, 6), 16) || 46
+    const toRGB = (val: string, fb: [number, number, number]): [number, number, number] => {
+      const h = (val || '').replace('#', '')
+      if (h.length < 6) return fb
+      const r = parseInt(h.slice(0, 2), 16), g = parseInt(h.slice(2, 4), 16), b = parseInt(h.slice(4, 6), 16)
+      return [isNaN(r) ? fb[0] : r, isNaN(g) ? fb[1] : g, isNaN(b) ? fb[2] : b]
+    }
+    let [pr, pg, pb] = toRGB(primaryColor, [26, 26, 46])
+    let [sr, sg, sb] = toRGB(secondaryColor, [200, 162, 75])
+    const lumOf = (r: number, g: number, b: number) => 0.299 * r + 0.587 * g + 0.114 * b
+    // A near-white / unset club colour makes a washed-out header, so fall back
+    // to a professional dark band + gold accent whenever the brand colour is
+    // too light to carry a header.
+    if (lumOf(pr, pg, pb) > 210) { pr = 22; pg = 33; pb = 58 }
+    if (lumOf(sr, sg, sb) > 210) { sr = 200; sg = 162; sb = 75 }
+    // Readable header text whatever the (final) band colour is.
+    const lum = lumOf(pr, pg, pb)
+    const [htR, htG, htB] = lum > 150 ? [25, 25, 25] : [255, 255, 255]
+    const [hsR, hsG, hsB] = lum > 150 ? [90, 90, 90] : [222, 222, 228]
 
     const fromSquad = squadName(req.from_age_group, req.from_gender)
     const toSquad = squadName(req.to_age_group, req.to_gender)
-    const age = ageFrom(profile?.birth_date)
+    const age = ageFrom(dob)
+    const today = new Date().toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' })
 
     const doc = new jsPDF()
     const pageWidth = doc.internal.pageSize.width
-    const margin = 20
+    const pageHeight = doc.internal.pageSize.height
+    const margin = 18
+    const contentW = pageWidth - margin * 2
 
-    // Header band
+    // Header band + accent stripe
     doc.setFillColor(pr, pg, pb)
-    doc.rect(0, 0, pageWidth, 38, 'F')
-    doc.setTextColor(255, 255, 255)
-    doc.setFont('helvetica', 'bold'); doc.setFontSize(20)
-    doc.text(clubName, margin, 18)
-    doc.setFont('helvetica', 'normal'); doc.setFontSize(12)
-    doc.text('Guardian Consent — Playing Up an Age Group', margin, 29)
+    doc.rect(0, 0, pageWidth, 42, 'F')
+    doc.setFillColor(sr, sg, sb)
+    doc.rect(0, 42, pageWidth, 2.5, 'F')
+    doc.setTextColor(htR, htG, htB)
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(18)
+    doc.text(clubName.toUpperCase(), margin, 21)
+    doc.setTextColor(hsR, hsG, hsB)
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(10.5)
+    doc.text('GUARDIAN CONSENT — PLAYING UP AN AGE GROUP', margin, 31)
 
-    let y = 52
-    doc.setTextColor(40, 40, 40)
-    doc.setFont('helvetica', 'bold'); doc.setFontSize(13)
+    // Player name
+    let y = 60
+    doc.setTextColor(22, 22, 22); doc.setFont('helvetica', 'bold'); doc.setFontSize(16)
     doc.text(profile?.name || 'Player', margin, y)
-    y += 7
-    doc.setFont('helvetica', 'normal'); doc.setFontSize(10); doc.setTextColor(90, 90, 90)
-    doc.text(`${age != null ? `Age ${age} · ` : ''}Current squad: ${fromSquad || '—'}  →  Requested squad: ${toSquad}`, margin, y)
-    y += 12
+    y += 9
 
-    // Statement
-    doc.setTextColor(40, 40, 40); doc.setFontSize(10)
+    // Info card (2x2 grid, no arrow glyphs)
+    const cardH = 32
+    doc.setFillColor(247, 247, 249); doc.setDrawColor(228, 228, 232); doc.setLineWidth(0.2)
+    doc.roundedRect(margin, y, contentW, cardH, 2, 2, 'FD')
+    const colL = margin + 6
+    const colR = margin + contentW / 2 + 2
+    const field = (x: number, yy: number, label: string, value: string) => {
+      doc.setFont('helvetica', 'bold'); doc.setFontSize(7); doc.setTextColor(135, 135, 143)
+      doc.text(label.toUpperCase(), x, yy)
+      doc.setFont('helvetica', 'normal'); doc.setFontSize(10.5); doc.setTextColor(30, 30, 30)
+      doc.text(value || '—', x, yy + 6)
+    }
+    field(colL, y + 9, 'Player', profile?.name || '—')
+    field(colR, y + 9, 'Age', age != null ? `${age} years` : '—')
+    field(colL, y + 23, 'Current squad', fromSquad || '—')
+    field(colR, y + 23, 'Requested squad (moving up to)', toSquad || '—')
+    y += cardH + 13
+
+    // Consent declaration
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(11); doc.setTextColor(28, 28, 28)
+    doc.text('Consent declaration', margin, y); y += 2.5
+    doc.setDrawColor(sr, sg, sb); doc.setLineWidth(0.7); doc.line(margin, y, margin + 30, y)
+    doc.setLineWidth(0.2); y += 8
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(10); doc.setTextColor(55, 55, 55)
     const statement =
       `I am the parent or legal guardian of the player named above. I give my written consent for them to ` +
-      `train and play for ${toSquad}, which is an age group above their own age group (${fromSquad || 'their current group'}). ` +
-      `I confirm that I understand this means they may train and compete alongside and against older players, ` +
-      `and that the club has explained its duty-of-care, matching and bio-banding considerations to me. ` +
-      `I understand I may withdraw this consent in writing at any time.`
-    doc.text(doc.splitTextToSize(statement, pageWidth - margin * 2), margin, y)
-    y += 34
+      `train and play for ${toSquad}, an age group above their own (${fromSquad || 'their current group'}). ` +
+      `I understand this means they may train and compete alongside and against older players, that the club ` +
+      `has explained its duty-of-care, player-matching and bio-banding considerations to me, and that I may ` +
+      `withdraw this consent in writing at any time.`
+    const lines = doc.splitTextToSize(statement, contentW)
+    doc.text(lines, margin, y); y += lines.length * 5.2 + 7
 
-    // Guardian details (prefilled from registration where available)
-    doc.setFont('helvetica', 'bold'); doc.setFontSize(11); doc.setTextColor(30, 30, 30)
-    doc.text('Guardian details', margin, y); y += 7
-    doc.setFont('helvetica', 'normal'); doc.setFontSize(10); doc.setTextColor(60, 60, 60)
-    const line = (label: string, value?: string | null) => {
-      doc.setTextColor(120, 120, 120); doc.text(label, margin, y)
-      doc.setTextColor(40, 40, 40)
-      doc.text(value && value.trim() ? value : '______________________________', margin + 42, y)
-      y += 8
+    // Consent checkbox line
+    doc.setDrawColor(90, 90, 90); doc.setLineWidth(0.4); doc.rect(margin, y - 3.6, 4.2, 4.2)
+    doc.setLineWidth(0.2)
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(9.5); doc.setTextColor(30, 30, 30)
+    doc.text('I give my consent for this move.', margin + 7, y)
+    y += 14
+
+    // Guardian details
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(11); doc.setTextColor(28, 28, 28)
+    doc.text('Guardian details', margin, y); y += 2.5
+    doc.setDrawColor(sr, sg, sb); doc.setLineWidth(0.7); doc.line(margin, y, margin + 30, y)
+    doc.setLineWidth(0.2); y += 9
+    const detail = (label: string, value?: string | null) => {
+      doc.setFont('helvetica', 'normal'); doc.setFontSize(9.5); doc.setTextColor(120, 120, 128)
+      doc.text(label, margin, y)
+      doc.setDrawColor(205, 205, 210); doc.line(margin + 40, y + 1, pageWidth - margin, y + 1)
+      if (value && value.trim()) { doc.setTextColor(30, 30, 30); doc.setFontSize(10); doc.text(value, margin + 42, y) }
+      y += 11.5
     }
-    line('Name', profile?.guardian_name)
-    line('Relationship', profile?.guardian_relationship)
-    line('Phone', profile?.guardian_phone)
-    line('Email', profile?.guardian_email)
-    y += 8
+    detail('Name', profile?.guardian_name)
+    detail('Relationship', profile?.guardian_relationship)
+    detail('Phone', profile?.guardian_phone)
+    detail('Email', profile?.guardian_email)
+    y += 12
 
-    // Signature lines
-    doc.setDrawColor(150, 150, 150)
+    // Signature block
+    doc.setDrawColor(90, 90, 90); doc.setLineWidth(0.4)
     doc.line(margin, y, margin + 80, y)
-    doc.line(pageWidth - margin - 60, y, pageWidth - margin, y)
-    doc.setFontSize(8); doc.setTextColor(120, 120, 120)
+    doc.line(pageWidth - margin - 64, y, pageWidth - margin, y)
+    doc.setLineWidth(0.2)
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.setTextColor(110, 110, 110)
     doc.text('Guardian signature', margin, y + 5)
-    doc.text('Date', pageWidth - margin - 60, y + 5)
+    doc.text('Date', pageWidth - margin - 64, y + 5)
 
     // Footer
-    doc.setFontSize(7); doc.setTextColor(160, 160, 160)
-    doc.text(
-      `Generated ${new Date().toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' })} · Move request ${String(req.id).slice(0, 8)} · Once signed, return this form to the club's Data Admin to upload before the move is approved.`,
-      margin, 285, { maxWidth: pageWidth - margin * 2 },
-    )
+    doc.setDrawColor(230, 230, 233); doc.setLineWidth(0.3); doc.line(margin, pageHeight - 20, pageWidth - margin, pageHeight - 20)
+    doc.setFontSize(7.5); doc.setTextColor(150, 150, 155)
+    doc.text(`${clubName} · Generated ${today} · Move request ${String(req.id).slice(0, 8)}`, margin, pageHeight - 13)
+    doc.text('Once signed, return this form to the club’s Data Admin to upload before the move is approved.', margin, pageHeight - 8.5)
 
     const pdfBuffer = Buffer.from(doc.output('arraybuffer'))
     const safe = (profile?.name || 'player').replace(/[^a-z0-9]+/gi, '-').toLowerCase()

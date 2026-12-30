@@ -15,7 +15,7 @@ import { createClient as createServiceClient } from '@supabase/supabase-js'
 
 export const DOCUMENT_BUCKET = 'player-documents'
 
-export const DOC_TYPES = ['national_id', 'passport', 'passport_photo', 'proof_of_address'] as const
+export const DOC_TYPES = ['national_id', 'passport', 'passport_photo', 'proof_of_address', 'consent_form'] as const
 export type DocType = (typeof DOC_TYPES)[number]
 
 export const DOC_TYPE_LABELS: Record<DocType, string> = {
@@ -23,6 +23,7 @@ export const DOC_TYPE_LABELS: Record<DocType, string> = {
   passport: 'Passport',
   passport_photo: 'Passport photo',
   proof_of_address: 'Proof of address',
+  consent_form: 'Signed consent form',
 }
 
 export const ALLOWED_MIME = new Set([

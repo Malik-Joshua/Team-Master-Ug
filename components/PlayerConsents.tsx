@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
-import { Check, X, AlertTriangle, ShieldCheck, Clock, FileSignature } from 'lucide-react'
+import { Check, X, AlertTriangle, ShieldCheck, Clock, FileSignature, Download, Paperclip, FileCheck2 } from 'lucide-react'
 import { Button, Badge } from '@/components/ui'
 import { toast } from '@/lib/toast'
 
@@ -26,6 +26,7 @@ interface Consent {
   accepted_as?: 'self' | 'guardian' | null
   accepted_by_name?: string | null
   accepted_at?: string | null
+  document_id?: string | null
 }
 
 function StatusBadge({ status }: { status: Consent['status'] }) {
@@ -42,6 +43,7 @@ export default function PlayerConsents({ playerId, mode = 'self' }: { playerId: 
   const [guardianName, setGuardianName] = useState<string | null>(null)
   const [canRecord, setCanRecord] = useState(false)
   const [migrationNeeded, setMigrationNeeded] = useState(false)
+  const [uploading, setUploading] = useState<string | null>(null)
 
   const load = useCallback(async () => {
     try {
@@ -81,6 +83,31 @@ export default function PlayerConsents({ playerId, mode = 'self' }: { playerId: 
     }
   }
 
+  // Upload a scanned, signed consent form and link it to the consent (which
+  // also records the consent as granted — the signed form IS the agreement).
+  async function attachSigned(type: string, file: File) {
+    setUploading(type)
+    try {
+      const fd = new FormData()
+      fd.append('file', file)
+      fd.append('player_id', playerId)
+      fd.append('doc_type', 'consent_form')
+      const up = await fetch('/api/player-documents', { method: 'POST', body: fd })
+      const upData = await up.json()
+      if (!up.ok) { toast(upData.error || 'Upload failed', 'error'); return }
+      const current = consents.find((c) => c.consent_type === type)
+      const res = await fetch('/api/player-consents', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ player_id: playerId, consent_type: type, status: current?.status === 'declined' ? 'declined' : 'granted', document_id: upData.document?.id }),
+      })
+      const data = await res.json()
+      if (!res.ok) { if (data.migrationRequired) setMigrationNeeded(true); toast(data.error || 'Could not link form', 'error') }
+      else { toast('Signed form attached', 'success'); await load() }
+    } finally {
+      setUploading(null)
+    }
+  }
+
   if (loading) return <div className="text-sm text-tm-text-3 py-3">Loading…</div>
 
   return (
@@ -89,6 +116,18 @@ export default function PlayerConsents({ playerId, mode = 'self' }: { playerId: 
         <div className="flex items-start gap-2 rounded-[8px] border border-warning/30 bg-warning/10 px-3 py-2 text-xs text-tm-text-1">
           <AlertTriangle className="w-4 h-4 text-warning flex-shrink-0 mt-0.5" />
           <div>Consents aren&apos;t set up yet. Run <code className="px-1 rounded bg-tm-surface-hover">supabase/migrations/074_medical_consent.sql</code>, then reload.</div>
+        </div>
+      )}
+
+      {!migrationNeeded && (
+        <div className="flex justify-end">
+          <a
+            href={`/api/player-consents/certificate?playerId=${encodeURIComponent(playerId)}`}
+            target="_blank" rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-tm-secondary hover:underline"
+          >
+            <Download className="w-3.5 h-3.5" /> Download consent record (PDF)
+          </a>
         </div>
       )}
 
@@ -117,6 +156,22 @@ export default function PlayerConsents({ playerId, mode = 'self' }: { playerId: 
                     {c.accepted_at ? ` · ${new Date(c.accepted_at).toLocaleDateString()}` : ''}
                   </div>
                 )}
+                {/* Signed-form status + optional upload */}
+                {c.document_id ? (
+                  <div className="inline-flex items-center gap-1 text-[11px] text-success mt-1">
+                    <FileCheck2 className="w-3 h-3" /> Signed form on file
+                  </div>
+                ) : canRecord && !migrationNeeded ? (
+                  <label className="inline-flex items-center gap-1 text-[11px] text-tm-secondary mt-1 cursor-pointer hover:underline">
+                    <Paperclip className="w-3 h-3" />
+                    {uploading === c.consent_type ? 'Uploading…' : 'Attach signed form'}
+                    <input
+                      type="file" accept="image/*,application/pdf" className="hidden"
+                      disabled={uploading === c.consent_type}
+                      onChange={(e) => { const f = e.target.files?.[0]; if (f) attachSigned(c.consent_type, f); e.currentTarget.value = '' }}
+                    />
+                  </label>
+                ) : null}
               </div>
               <div className="flex items-center gap-1.5 flex-shrink-0">
                 <StatusBadge status={c.status} />

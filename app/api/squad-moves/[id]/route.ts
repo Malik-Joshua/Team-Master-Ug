@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { createClient as createServiceClient } from '@supabase/supabase-js'
 import { squadName } from '@/lib/squads'
-import { getCoachSquadKeys } from '@/lib/squadCoaches'
+import { getCoachSquadKeys, getCoachesForSquad } from '@/lib/squadCoaches'
 import { db } from '@/lib/db-helpers'
 
 export const dynamic = 'force-dynamic'
@@ -30,8 +30,8 @@ export async function PATCH(request: NextRequest, { params }: { params: { id: st
 
     const body = await request.json()
     const { action } = body
-    if (!['accept', 'reject', 'cancel'].includes(action)) {
-      return NextResponse.json({ error: 'action must be accept, reject or cancel' }, { status: 400 })
+    if (!['accept', 'reject', 'cancel', 'authorize'].includes(action)) {
+      return NextResponse.json({ error: 'action must be accept, reject, cancel or authorize' }, { status: 400 })
     }
 
     const supabaseAdmin = admin()
@@ -52,6 +52,46 @@ export async function PATCH(request: NextRequest, { params }: { params: { id: st
       return NextResponse.json({ error: 'Only coaches can act on squad move requests.' }, { status: 403 })
     }
 
+    // AUTHORIZE — an admin clears a coach's over-cap escalation. It records the
+    // override + reason and turns the request into a normal pending move the
+    // receiving coach can accept (with guardian sign-off for a minor).
+    if (action === 'authorize') {
+      if (!isManager) return NextResponse.json({ error: 'Only an admin can authorize an over-cap move.' }, { status: 403 })
+      if (!req.needs_admin_override) return NextResponse.json({ error: 'This request does not need an admin override.' }, { status: 409 })
+      const reason = typeof body.override_reason === 'string' ? body.override_reason.trim() : ''
+      if (!reason) return NextResponse.json({ error: 'To authorize this over-cap move, add a short reason for the record.', overrideReasonRequired: true }, { status: 400 })
+      const { error: upErr } = await supabaseAdmin
+        .from('squad_move_requests')
+        .update({ needs_admin_override: false, override_by_admin: true, override_reason: reason.slice(0, 500) })
+        .eq('id', params.id).eq('status', 'pending')
+      if (upErr) throw upErr
+      // Route it to the receiving squad's coach(es), and tell the requester.
+      try {
+        const { data: playerProfile } = await supabaseAdmin.from('user_profiles').select('name').eq('user_id', req.player_user_id).single()
+        const targetName = squadName(req.to_age_group, req.to_gender)
+        const coaches = await getCoachesForSquad(supabaseAdmin, req.to_age_group, req.to_gender)
+        await Promise.all((coaches || []).map((uid: string) => db.createNotification({
+          user_id: uid,
+          title: 'Squad move request',
+          message: `An admin authorized moving ${playerProfile?.name || 'a player'} into ${targetName} (${req.bands_up || ''} age groups up)${req.is_minor_move ? ' — a minor moving up, so confirm guardian approval before accepting' : ''}. Review to accept or reject.`,
+          type: 'info',
+          action_url: '/squads',
+          reference_id: req.id,
+          reference_type: 'squad_move',
+        })))
+        if (req.requested_by) await db.createNotification({
+          user_id: req.requested_by,
+          title: 'Over-cap move authorized',
+          message: `An admin authorized your request to move ${playerProfile?.name || 'the player'} into ${targetName}. The receiving coach will now accept or reject it.`,
+          type: 'success',
+          action_url: '/squads',
+          reference_id: req.id,
+          reference_type: 'squad_move',
+        })
+      } catch (nErr) { console.error('[squad-moves PATCH authorize] notify failed:', nErr) }
+      return NextResponse.json({ success: true, status: 'pending', authorized: true })
+    }
+
     let isReceivingCoach = false
     let isManagerOverride = false
     if (action === 'cancel') {
@@ -59,12 +99,19 @@ export async function PATCH(request: NextRequest, { params }: { params: { id: st
         return NextResponse.json({ error: 'Only the coach who made the request can cancel it.' }, { status: 403 })
       }
     } else {
+      // An over-cap escalation must be authorized by an admin first; until then
+      // the receiving coach cannot act on it.
+      if (req.needs_admin_override && !isManager) {
+        return NextResponse.json({ error: 'This move is awaiting admin authorization.' }, { status: 409 })
+      }
       // accept / reject — a coach of the receiving squad, or (minor move only)
-      // a manager performing an override accept.
+      // a manager performing an override accept, or a manager rejecting an
+      // escalation that still needs authorization.
       const keys = isCoach ? ((await getCoachSquadKeys(supabaseAdmin, authUser.id)) || new Set<string>()) : new Set<string>()
       isReceivingCoach = keys.has(`${req.to_age_group}:${req.to_gender}`)
       isManagerOverride = isManager && action === 'accept' && !!req.is_minor_move
-      if (!isReceivingCoach && !isManagerOverride) {
+      const isManagerRejectEscalation = isManager && action === 'reject' && !!req.needs_admin_override
+      if (!isReceivingCoach && !isManagerOverride && !isManagerRejectEscalation) {
         return NextResponse.json({
           error: isManager
             ? 'Only the coach of the receiving squad accepts this. An admin override applies only to a minor’s move up with no signed consent form.'

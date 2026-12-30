@@ -10,7 +10,7 @@ import { ALL_AGE_GROUPS } from '@/lib/ageGroups'
 
 interface Assignment { id: string; coach_user_id: string; coach_name: string; age_group: string; gender: string }
 interface Coach { user_id: string; name: string; role: string }
-interface MoveReq { id: string; player_user_id?: string; player_name: string; from_squad: string | null; to_squad: string | null; status: string; note: string | null; requested_by_name: string; created_at: string; is_minor_move?: boolean; bands_up?: number; override_by_admin?: boolean; override_reason?: string | null; guardian_approved?: boolean; guardian_note?: string | null; has_signed_form?: boolean }
+interface MoveReq { id: string; player_user_id?: string; player_name: string; from_squad: string | null; to_squad: string | null; status: string; note: string | null; requested_by_name: string; created_at: string; is_minor_move?: boolean; bands_up?: number; override_by_admin?: boolean; override_reason?: string | null; guardian_approved?: boolean; guardian_note?: string | null; has_signed_form?: boolean; needs_admin_override?: boolean }
 interface SquadRef { id?: string; age_group: string; gender: string; name: string | null }
 interface Player {
   id: string
@@ -90,6 +90,9 @@ export default function SquadsPage() {
   // Guardian consent form: admin override + signed-form upload.
   const [overrideFor, setOverrideFor] = useState<MoveReq | null>(null)
   const [overrideReason, setOverrideReason] = useState('')
+  // Admin authorization of a coach's over-cap (more than one age group) move.
+  const [authorizeFor, setAuthorizeFor] = useState<MoveReq | null>(null)
+  const [authorizeReason, setAuthorizeReason] = useState('')
   const [consentBusy, setConsentBusy] = useState<string | null>(null)
   const uploadTargetId = useRef<string | null>(null)
   const signedFormInput = useRef<HTMLInputElement | null>(null)
@@ -141,7 +144,7 @@ export default function SquadsPage() {
     setLoading(false)
   }, [])
 
-  const decide = async (id: string, action: 'accept' | 'reject' | 'cancel', extra?: Record<string, any>) => {
+  const decide = async (id: string, action: 'accept' | 'reject' | 'cancel' | 'authorize', extra?: Record<string, any>) => {
     setBusy(id); setError(null)
     try {
       const res = await fetch(`/api/squad-moves/${id}`, {
@@ -202,7 +205,9 @@ export default function SquadsPage() {
       })
       const data = await res.json()
       if (!res.ok) throw new Error(data.error || 'Failed to request move')
-      setMoveMsg({ ok: true, text: 'Move requested — the receiving squad’s coach will accept or reject it.' })
+      setMoveMsg({ ok: true, text: data.needsAdminOverride
+        ? 'Sent to an admin to authorize — this is more than one age group up. They’ll override it or reject it, then the receiving coach accepts.'
+        : 'Move requested — the receiving squad’s coach will accept or reject it.' })
       setMoveTarget(''); setMoveNote(''); setMoveOverride('')
       await load()
     } catch (e: any) {
@@ -433,8 +438,9 @@ export default function SquadsPage() {
                       <span className="text-tm-secondary font-semibold">→ {r.to_squad}</span>
                     </p>
                     <p className="text-xs text-tm-text-3">Requested by {r.requested_by_name}{r.note ? ` · “${r.note}”` : ''}</p>
-                    {(r.is_minor_move || r.override_by_admin) && (
+                    {(r.is_minor_move || r.override_by_admin || r.needs_admin_override) && (
                       <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
+                        {r.needs_admin_override && <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#E05757]/10 text-[#E05757]" title={r.bands_up ? `${r.bands_up} age groups up` : undefined}>Needs admin authorization{r.bands_up ? ` · ${r.bands_up} age groups up` : ''}</span>}
                         {r.is_minor_move && <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-warning/10 text-warning">Minor · guardian consent needed</span>}
                         {r.is_minor_move && (r.has_signed_form
                           ? <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-success/10 text-success">✓ Signed form on file</span>
@@ -442,8 +448,9 @@ export default function SquadsPage() {
                         {r.override_by_admin && <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-tm-secondary/10 text-tm-secondary" title={r.override_reason || undefined}>Admin override{r.bands_up ? ` · ${r.bands_up} age groups up` : ''}</span>}
                       </div>
                     )}
-                    {/* Consent-form actions for a minor's move up. */}
-                    {r.is_minor_move && (
+                    {/* Consent-form actions for a minor's move up (once any over-cap
+                        escalation has been authorized). */}
+                    {r.is_minor_move && !r.needs_admin_override && (
                       <div className="flex flex-wrap items-center gap-2 mt-2">
                         <button onClick={() => generateConsentForm(r.id)} className="inline-flex items-center gap-1 text-[11px] font-semibold text-tm-secondary hover:underline">
                           <FileText className="w-3 h-3" /> Generate form
@@ -463,6 +470,19 @@ export default function SquadsPage() {
                         disabled={busy === r.id}
                         className="px-3 py-1.5 bg-success text-white rounded-[6px] text-sm font-semibold hover:opacity-90 transition-colors disabled:opacity-50"
                       >Accept</button>
+                      <button
+                        onClick={() => decide(r.id, 'reject')}
+                        disabled={busy === r.id}
+                        className="px-3 py-1.5 border border-tm-border text-tm-text-1 rounded-[6px] text-sm font-semibold hover:bg-[#E05757]/10 hover:text-[#E05757] transition-colors disabled:opacity-50"
+                      >Reject</button>
+                    </div>
+                  ) : isManager && r.needs_admin_override ? (
+                    <div className="flex items-center gap-2 flex-shrink-0">
+                      <button
+                        onClick={() => { setAuthorizeFor(r); setAuthorizeReason('') }}
+                        disabled={busy === r.id}
+                        className="px-3 py-1.5 bg-tm-secondary text-tm-on-secondary rounded-[6px] text-sm font-semibold hover:opacity-90 transition-colors disabled:opacity-50"
+                      >Authorize &amp; override</button>
                       <button
                         onClick={() => decide(r.id, 'reject')}
                         disabled={busy === r.id}
@@ -504,6 +524,7 @@ export default function SquadsPage() {
                         <span className="text-tm-secondary font-semibold">→ {r.to_squad}</span>
                       </p>
                       {!isManager && <p className="text-xs text-tm-text-3">Requested by {r.requested_by_name}</p>}
+                      {r.needs_admin_override && r.status === 'pending' && <p className="text-[11px] text-[#E05757] mt-0.5">Awaiting admin authorization ({r.bands_up} age groups up)</p>}
                     </div>
                     <span className={`px-2 py-0.5 rounded-full text-xs font-semibold capitalize flex-shrink-0 ${tone}`}>{r.status}</span>
                     {isCoach && r.status === 'pending' && (
@@ -616,10 +637,11 @@ export default function SquadsPage() {
                   placeholder="Optional note for the receiving coach"
                   className="tm-input w-full text-sm mb-3"
                 />
-                {/* One-group-up cap. Coaches are blocked; admins may override with a reason. */}
+                {/* One-group-up cap. A coach's bigger jump is escalated to an admin
+                    to authorize; admins may override directly with a reason. */}
                 {moveBandsUp > 1 && isCoach && (
                   <div className="mb-3 text-xs rounded-[6px] px-3 py-2 bg-warning/10 text-warning">
-                    That’s {moveBandsUp} age groups up. A player can only be moved one age group up — ask an admin to override if it’s genuinely needed.
+                    That’s {moveBandsUp} age groups up — above the one-group cap. Submitting sends this to an admin to authorize (override) or reject. You don’t need to chase them down.
                   </div>
                 )}
                 {moveBandsUp > 1 && isManager && (
@@ -635,9 +657,9 @@ export default function SquadsPage() {
                   <button onClick={() => setMoveFor(null)} className="px-4 py-2 border border-tm-border rounded-[6px] text-sm font-semibold text-tm-text-1 hover:bg-tm-surface-hover transition-colors">Cancel</button>
                   <button
                     onClick={submitMove}
-                    disabled={!moveTarget || moveBusy || (isCoach && moveBandsUp > 1) || (isManager && (moveBandsUp <= 1 || !moveOverride.trim()))}
+                    disabled={!moveTarget || moveBusy || (isManager && (moveBandsUp <= 1 || !moveOverride.trim()))}
                     className="px-4 py-2 bg-tm-secondary text-tm-on-secondary rounded-[6px] text-sm font-semibold hover:opacity-90 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                  >{moveBusy ? 'Requesting…' : isManager ? 'Override & request' : 'Request move'}</button>
+                  >{moveBusy ? 'Requesting…' : isManager ? 'Override & request' : (isCoach && moveBandsUp > 1) ? 'Send to admin' : 'Request move'}</button>
                 </div>
               </>
             )}
@@ -723,6 +745,35 @@ export default function SquadsPage() {
                   onClick={() => { const id = overrideFor.id; decide(id, 'accept', { guardian_override_reason: overrideReason.trim() }).then(() => setOverrideFor(null)) }}
                   className="px-4 py-2 bg-tm-secondary text-white rounded-[6px] text-sm font-semibold hover:opacity-90 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                 >{busy === overrideFor.id ? 'Accepting…' : 'Override & accept'}</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Admin authorization — clear a coach's over-cap (more than one age group) move. */}
+      {authorizeFor && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50" onClick={() => setAuthorizeFor(null)}>
+          <div className="bg-tm-surface rounded-card border border-tm-border shadow-soft w-full max-w-md" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between p-5 border-b border-tm-border">
+              <h3 className="font-bold text-tm-text-1">Authorize &amp; override</h3>
+              <button onClick={() => setAuthorizeFor(null)} className="p-1.5 rounded-lg text-tm-text-3 hover:bg-tm-surface-hover hover:text-tm-text-1"><X className="w-4 h-4" /></button>
+            </div>
+            <div className="p-5 space-y-4">
+              <p className="text-sm text-tm-text-2">
+                A coach asked to move <span className="font-semibold text-tm-text-1">{authorizeFor.player_name}</span> up to <span className="font-semibold text-tm-secondary">{authorizeFor.to_squad}</span> — that’s {authorizeFor.bands_up} age groups up, above the one-group cap. Authorizing records the override against your name and sends it to the receiving coach to accept{authorizeFor.is_minor_move ? ', with a signed guardian consent form required (a minor moving up)' : ''}.
+              </p>
+              <div>
+                <label className="block text-xs font-semibold text-tm-text-3 uppercase mb-1">Reason for override</label>
+                <input value={authorizeReason} onChange={(e) => setAuthorizeReason(e.target.value)} placeholder="e.g. exceptional talent, assessed and cleared by coaching staff" className="tm-input w-full text-sm" />
+              </div>
+              <div className="flex justify-end gap-2 pt-1">
+                <button onClick={() => setAuthorizeFor(null)} className="px-4 py-2 border border-tm-border rounded-[6px] text-sm font-semibold text-tm-text-1 hover:bg-tm-surface-hover transition-colors">Cancel</button>
+                <button
+                  disabled={!authorizeReason.trim() || busy === authorizeFor.id}
+                  onClick={() => { const id = authorizeFor.id; decide(id, 'authorize', { override_reason: authorizeReason.trim() }).then(() => setAuthorizeFor(null)) }}
+                  className="px-4 py-2 bg-tm-secondary text-tm-on-secondary rounded-[6px] text-sm font-semibold hover:opacity-90 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                >{busy === authorizeFor.id ? 'Authorizing…' : 'Authorize & override'}</button>
               </div>
             </div>
           </div>

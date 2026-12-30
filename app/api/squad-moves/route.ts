@@ -91,6 +91,7 @@ export async function GET(request: NextRequest) {
       guardian_approved: !!r.guardian_approved,
       guardian_note: r.guardian_note || null,
       has_signed_form: !!r.guardian_document_id,
+      needs_admin_override: !!r.needs_admin_override,
     })
 
     if (MANAGER_ROLES.includes(profile.role)) {
@@ -102,7 +103,9 @@ export async function GET(request: NextRequest) {
     // Coach: incoming into their squads + their own outgoing.
     const keys = (await getCoachSquadKeys(supabaseAdmin, authUser.id)) || new Set<string>()
     const incoming = (rows || [])
-      .filter((r: any) => r.status === 'pending' && keys.has(`${r.to_age_group}:${r.to_gender}`))
+      // An escalation awaiting admin authorization is not yet actionable by the
+      // receiving coach, so keep it off their board until an admin authorizes it.
+      .filter((r: any) => r.status === 'pending' && !r.needs_admin_override && keys.has(`${r.to_age_group}:${r.to_gender}`))
       .map(shape)
     const outgoing = (rows || [])
       .filter((r: any) => r.requested_by === authUser.id)
@@ -153,11 +156,15 @@ export async function POST(request: NextRequest) {
     const isAdmin = MANAGER_ROLES.includes(profile.role)
     const isCoach = COACH_ROLES.includes(profile.role)
 
+    // When a coach requests a jump of more than one age group, we no longer
+    // block them — the request is created flagged for admin authorization and
+    // routed to the admins, who override (authorize) or reject it.
+    let needsAdminOverride = false
+
     // Authorise + enforce the playing-up cap.
     //  Coaches request moves for players in a squad they coach, capped at ONE
-    //  age group up. Admins don't do ordinary moves, but CAN override the cap
-    //  for a bigger jump by supplying a reason (still routed to a coach to
-    //  accept, with guardian sign-off for minors).
+    //  age group up. A bigger jump is submitted as an escalation that an admin
+    //  must authorize. Admins can also initiate an override directly.
     if (isCoach) {
       const keys = (await getCoachSquadKeys(supabaseAdmin, authUser.id)) || new Set<string>()
       const coachSquads = [...keys].map((k) => { const [ag, g] = k.split(':'); return { ag, g } })
@@ -166,7 +173,7 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ error: "You can only move players who are in a squad you coach." }, { status: 403 })
       }
       if (bandsUp > 1) {
-        return NextResponse.json({ error: `A player can't be moved more than one age group up (${current.ageGroup} → ${to_age_group}). Ask an admin to override this if it's genuinely needed.`, capExceeded: true }, { status: 409 })
+        needsAdminOverride = true
       }
     } else if (isAdmin) {
       if (bandsUp <= 1) {
@@ -203,6 +210,7 @@ export async function POST(request: NextRequest) {
       bands_up: bandsUp,
       override_by_admin: isAdmin && !!override_reason,
       override_reason: override_reason || null,
+      needs_admin_override: needsAdminOverride,
     }
     let created: any = null
     let insErr: any = null
@@ -224,24 +232,40 @@ export async function POST(request: NextRequest) {
       throw insErr
     }
 
-    // Notify the receiving squad's coach(es) — guaranteed to exist (checked above).
+    // Notify the right people. An escalation (coach asking to move a player more
+    // than one age group up) goes to the ADMINS to authorize or reject; an
+    // ordinary request goes to the receiving squad's coach(es).
     try {
       const { data: playerProfile } = await supabaseAdmin.from('user_profiles').select('name').eq('user_id', player_user_id).single()
       const targetName = squadName(to_age_group as any, to_gender as any)
-      const payload = {
-        title: 'Squad move request',
-        message: `${profile.role === 'asst_coach' ? 'An assistant coach' : isAdmin ? 'An admin (override)' : 'A coach'} wants to move ${playerProfile?.name || 'a player'} into ${targetName}${isMinorMove ? ' — this is a minor moving up, so confirm guardian approval before accepting' : ''}. Review to accept or reject.`,
-        type: 'info' as const,
-        action_url: '/squads',
-        reference_id: created.id,
-        reference_type: 'squad_move',
+      if (needsAdminOverride) {
+        const { data: managers } = await supabaseAdmin.from('user_profiles').select('user_id').in('role', MANAGER_ROLES)
+        const who = profile.role === 'asst_coach' ? 'An assistant coach' : 'A coach'
+        const payload = {
+          title: 'Move needs admin override',
+          message: `${who} asked to move ${playerProfile?.name || 'a player'} into ${targetName} — that's ${bandsUp} age groups up, above the one-group cap. Review to authorize (override) or reject.`,
+          type: 'warning' as const,
+          action_url: '/squads',
+          reference_id: created.id,
+          reference_type: 'squad_move',
+        }
+        await Promise.all((managers || []).map((m: any) => db.createNotification({ user_id: m.user_id, ...payload })))
+      } else {
+        const payload = {
+          title: 'Squad move request',
+          message: `${profile.role === 'asst_coach' ? 'An assistant coach' : isAdmin ? 'An admin (override)' : 'A coach'} wants to move ${playerProfile?.name || 'a player'} into ${targetName}${isMinorMove ? ' — this is a minor moving up, so confirm guardian approval before accepting' : ''}. Review to accept or reject.`,
+          type: 'info' as const,
+          action_url: '/squads',
+          reference_id: created.id,
+          reference_type: 'squad_move',
+        }
+        await Promise.all(targetCoaches.map((uid) => db.createNotification({ user_id: uid, ...payload })))
       }
-      await Promise.all(targetCoaches.map((uid) => db.createNotification({ user_id: uid, ...payload })))
     } catch (nErr) {
       console.error('[squad-moves POST] notify failed:', nErr)
     }
 
-    return NextResponse.json({ request: created })
+    return NextResponse.json({ request: created, needsAdminOverride })
   } catch (e: any) {
     console.error('[squad-moves POST]', e)
     return NextResponse.json({ error: e.message || 'Internal server error' }, { status: 500 })

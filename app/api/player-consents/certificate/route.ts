@@ -31,15 +31,34 @@ export async function GET(request: NextRequest) {
       .from('user_profiles').select('name, birth_date, guardian_name').eq('user_id', playerId).maybeSingle()
     const minor = isMinor(profile?.birth_date)
 
-    // Club branding.
+    // Club branding — matches the official TeamMaster reports (logo badge,
+    // dark header band, gold accent).
     let clubName = 'Rugby Club'
-    let primaryColor = '#1A1A2E'
+    let clubSlogan = ''
+    let logoData: { dataUrl: string; format: string } | null = null
     try {
       const { data: club } = await a.admin
-        .from('club_settings').select('club_nickname, primary_color').limit(1).maybeSingle()
-      if (club?.club_nickname) clubName = club.club_nickname
-      if (club?.primary_color) primaryColor = club.primary_color
+        .from('club_settings')
+        .select('club_nickname, club_slogan, badge_url')
+        .order('updated_at', { ascending: false, nullsFirst: false })
+        .order('created_at', { ascending: false })
+        .limit(1).maybeSingle()
+      if (club?.club_nickname) clubName = String(club.club_nickname)
+      if (club?.club_slogan) clubSlogan = String(club.club_slogan)
+      if (club?.badge_url) {
+        try {
+          const imgRes = await fetch(club.badge_url)
+          if (imgRes.ok) {
+            const buf = Buffer.from(await imgRes.arrayBuffer())
+            const ct = (imgRes.headers.get('content-type') || '').toLowerCase()
+            const fmt = ct.includes('png') ? 'PNG' : 'JPEG'
+            logoData = { dataUrl: `data:${ct || 'image/jpeg'};base64,${buf.toString('base64')}`, format: fmt }
+          }
+        } catch (imgErr) { console.error('[consent-cert] logo fetch failed:', imgErr) }
+      }
     } catch { /* branding is best-effort */ }
+    clubSlogan = clubSlogan.replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2190}-\u{21FF}\u{2B00}-\u{2BFF}️]/gu, '').replace(/\s+/g, ' ').trim()
+    const clubInitials = clubName.split(/\s+/).filter((w) => w && !/^the$/i.test(w)).slice(0, 3).map((w) => w[0]?.toUpperCase() || '').join('') || 'RC'
 
     // Consents (may be missing before migration 074 — then all pending).
     let rows: any[] = []
@@ -49,25 +68,51 @@ export async function GET(request: NextRequest) {
     const byType: Record<string, any> = {}
     rows.forEach((c) => { byType[c.consent_type] = c })
 
-    const hex = primaryColor.replace('#', '')
-    const pr = parseInt(hex.substring(0, 2), 16) || 26
-    const pg = parseInt(hex.substring(2, 4), 16) || 26
-    const pb = parseInt(hex.substring(4, 6), 16) || 46
-
     const doc = new jsPDF()
     const pageWidth = doc.internal.pageSize.width
     const margin = 20
+    const accent: [number, number, number] = [201, 162, 39] // gold rule, matches club template
 
-    // Header band
-    doc.setFillColor(pr, pg, pb)
-    doc.rect(0, 0, pageWidth, 38, 'F')
-    doc.setTextColor(255, 255, 255)
-    doc.setFont('helvetica', 'bold'); doc.setFontSize(20)
-    doc.text(clubName, margin, 18)
-    doc.setFont('helvetica', 'normal'); doc.setFontSize(12)
-    doc.text('Player Consent Record', margin, 29)
+    // ---- Branded header band (logo + club name), matching the reports ----
+    const bandH = 42
+    doc.setFillColor(17, 17, 17)
+    doc.rect(0, 0, pageWidth, bandH, 'F')
+    doc.setFillColor(accent[0], accent[1], accent[2])
+    doc.rect(0, bandH - 2, pageWidth, 2, 'F')
+    const logoSize = 26
+    const logoX = margin
+    const logoY = (bandH - 2 - logoSize) / 2 + 1
+    doc.setFillColor(accent[0], accent[1], accent[2])
+    doc.roundedRect(logoX - 1, logoY - 1, logoSize + 2, logoSize + 2, 3, 3, 'F')
+    doc.setFillColor(255, 255, 255)
+    doc.roundedRect(logoX, logoY, logoSize, logoSize, 2.5, 2.5, 'F')
+    if (logoData) {
+      try { doc.addImage(logoData.dataUrl, logoData.format, logoX + 2, logoY + 2, logoSize - 4, logoSize - 4) }
+      catch (addErr) { console.error('[consent-cert] addImage failed:', addErr); logoData = null }
+    }
+    if (!logoData) {
+      doc.setFont('helvetica', 'bold'); doc.setFontSize(16); doc.setTextColor(17, 17, 17)
+      doc.text(clubInitials, logoX + logoSize / 2, logoY + logoSize / 2 + 2, { align: 'center' })
+    }
+    const textX = logoX + logoSize + 8
+    doc.setFont('helvetica', 'bold'); doc.setTextColor(255, 255, 255)
+    const nameUpper = clubName.toUpperCase()
+    doc.setFontSize(nameUpper.length > 26 ? 15 : nameUpper.length > 18 ? 18 : 21)
+    doc.text(nameUpper, textX, clubSlogan ? 18 : 20)
+    if (clubSlogan) {
+      doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(accent[0], accent[1], accent[2])
+      doc.text(clubSlogan.toUpperCase(), textX, 25)
+    }
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(7.5)
+    const pill = 'PLAYER CONSENT RECORD'
+    const pillY = clubSlogan ? 29 : 27
+    const pillW = doc.getTextWidth(pill) + 8
+    doc.setDrawColor(accent[0], accent[1], accent[2]); doc.setLineWidth(0.4)
+    doc.roundedRect(textX, pillY, pillW, 6, 3, 3, 'S')
+    doc.setTextColor(accent[0], accent[1], accent[2])
+    doc.text(pill, textX + 4, pillY + 4)
 
-    let y = 52
+    let y = 56
     doc.setTextColor(40, 40, 40)
     doc.setFont('helvetica', 'bold'); doc.setFontSize(14)
     doc.text(profile?.name || 'Player', margin, y)

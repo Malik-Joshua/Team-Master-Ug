@@ -59,35 +59,34 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
     const { data: playerRow } = await sa.from('players').select('date_of_birth').eq('user_id', req.player_user_id).maybeSingle()
     const dob = profile?.birth_date || playerRow?.date_of_birth || null
 
-    // Club branding (best-effort).
+    // Club branding — matches the official TeamMaster reports: club logo badge,
+    // dark header band and gold accent (falls back to initials if no logo).
     let clubName = 'Rugby Club'
-    let primaryColor = '#1A1A2E'
-    let secondaryColor = '#C8A24B'
+    let clubSlogan = ''
+    let logoData: { dataUrl: string; format: string } | null = null
     try {
-      const { data: club } = await sa.from('club_settings').select('club_nickname, primary_color, secondary_color').limit(1).maybeSingle()
-      if (club?.club_nickname) clubName = club.club_nickname
-      if (club?.primary_color) primaryColor = club.primary_color
-      if (club?.secondary_color) secondaryColor = club.secondary_color
+      const { data: club } = await sa.from('club_settings')
+        .select('club_nickname, club_slogan, badge_url')
+        .order('updated_at', { ascending: false, nullsFirst: false })
+        .order('created_at', { ascending: false })
+        .limit(1).maybeSingle()
+      if (club?.club_nickname) clubName = String(club.club_nickname)
+      if (club?.club_slogan) clubSlogan = String(club.club_slogan)
+      if (club?.badge_url) {
+        try {
+          const imgRes = await fetch(club.badge_url)
+          if (imgRes.ok) {
+            const buf = Buffer.from(await imgRes.arrayBuffer())
+            const ct = (imgRes.headers.get('content-type') || '').toLowerCase()
+            const fmt = ct.includes('png') ? 'PNG' : 'JPEG'
+            logoData = { dataUrl: `data:${ct || 'image/jpeg'};base64,${buf.toString('base64')}`, format: fmt }
+          }
+        } catch (imgErr) { console.error('[consent-form] logo fetch failed:', imgErr) }
+      }
     } catch { /* branding best-effort */ }
-
-    const toRGB = (val: string, fb: [number, number, number]): [number, number, number] => {
-      const h = (val || '').replace('#', '')
-      if (h.length < 6) return fb
-      const r = parseInt(h.slice(0, 2), 16), g = parseInt(h.slice(2, 4), 16), b = parseInt(h.slice(4, 6), 16)
-      return [isNaN(r) ? fb[0] : r, isNaN(g) ? fb[1] : g, isNaN(b) ? fb[2] : b]
-    }
-    let [pr, pg, pb] = toRGB(primaryColor, [26, 26, 46])
-    let [sr, sg, sb] = toRGB(secondaryColor, [200, 162, 75])
-    const lumOf = (r: number, g: number, b: number) => 0.299 * r + 0.587 * g + 0.114 * b
-    // A near-white / unset club colour makes a washed-out header, so fall back
-    // to a professional dark band + gold accent whenever the brand colour is
-    // too light to carry a header.
-    if (lumOf(pr, pg, pb) > 210) { pr = 22; pg = 33; pb = 58 }
-    if (lumOf(sr, sg, sb) > 210) { sr = 200; sg = 162; sb = 75 }
-    // Readable header text whatever the (final) band colour is.
-    const lum = lumOf(pr, pg, pb)
-    const [htR, htG, htB] = lum > 150 ? [25, 25, 25] : [255, 255, 255]
-    const [hsR, hsG, hsB] = lum > 150 ? [90, 90, 90] : [222, 222, 228]
+    // Strip emoji the core PDF fonts can't render.
+    clubSlogan = clubSlogan.replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2190}-\u{21FF}\u{2B00}-\u{2BFF}️]/gu, '').replace(/\s+/g, ' ').trim()
+    const clubInitials = clubName.split(/\s+/).filter((w) => w && !/^the$/i.test(w)).slice(0, 3).map((w) => w[0]?.toUpperCase() || '').join('') || 'RC'
 
     const fromSquad = squadName(req.from_age_group, req.from_gender)
     const toSquad = squadName(req.to_age_group, req.to_gender)
@@ -99,18 +98,49 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
     const pageHeight = doc.internal.pageSize.height
     const margin = 18
     const contentW = pageWidth - margin * 2
+    const accent: [number, number, number] = [201, 162, 39] // gold rule, matches club template
 
-    // Header band + accent stripe
-    doc.setFillColor(pr, pg, pb)
-    doc.rect(0, 0, pageWidth, 42, 'F')
-    doc.setFillColor(sr, sg, sb)
-    doc.rect(0, 42, pageWidth, 2.5, 'F')
-    doc.setTextColor(htR, htG, htB)
-    doc.setFont('helvetica', 'bold'); doc.setFontSize(18)
-    doc.text(clubName.toUpperCase(), margin, 21)
-    doc.setTextColor(hsR, hsG, hsB)
-    doc.setFont('helvetica', 'normal'); doc.setFontSize(10.5)
-    doc.text('GUARDIAN CONSENT — PLAYING UP AN AGE GROUP', margin, 31)
+    // ---- Branded header band (logo + club name), matching the reports ----
+    const bandH = 42
+    doc.setFillColor(17, 17, 17)
+    doc.rect(0, 0, pageWidth, bandH, 'F')
+    doc.setFillColor(accent[0], accent[1], accent[2])
+    doc.rect(0, bandH - 2, pageWidth, 2, 'F')
+    // Logo holder (white rounded square with a gold ring) on the left
+    const logoSize = 26
+    const logoX = margin
+    const logoY = (bandH - 2 - logoSize) / 2 + 1
+    doc.setFillColor(accent[0], accent[1], accent[2])
+    doc.roundedRect(logoX - 1, logoY - 1, logoSize + 2, logoSize + 2, 3, 3, 'F')
+    doc.setFillColor(255, 255, 255)
+    doc.roundedRect(logoX, logoY, logoSize, logoSize, 2.5, 2.5, 'F')
+    if (logoData) {
+      try { doc.addImage(logoData.dataUrl, logoData.format, logoX + 2, logoY + 2, logoSize - 4, logoSize - 4) }
+      catch (addErr) { console.error('[consent-form] addImage failed:', addErr); logoData = null }
+    }
+    if (!logoData) {
+      doc.setFont('helvetica', 'bold'); doc.setFontSize(16); doc.setTextColor(17, 17, 17)
+      doc.text(clubInitials, logoX + logoSize / 2, logoY + logoSize / 2 + 2, { align: 'center' })
+    }
+    // Club name + slogan beside the logo
+    const textX = logoX + logoSize + 8
+    doc.setFont('helvetica', 'bold'); doc.setTextColor(255, 255, 255)
+    const nameUpper = clubName.toUpperCase()
+    doc.setFontSize(nameUpper.length > 26 ? 15 : nameUpper.length > 18 ? 18 : 21)
+    doc.text(nameUpper, textX, clubSlogan ? 18 : 20)
+    if (clubSlogan) {
+      doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(accent[0], accent[1], accent[2])
+      doc.text(clubSlogan.toUpperCase(), textX, 25)
+    }
+    // Document-type pill below the club name
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(7.5)
+    const pill = 'GUARDIAN CONSENT — PLAYING UP'
+    const pillY = clubSlogan ? 29 : 27
+    const pillW = doc.getTextWidth(pill) + 8
+    doc.setDrawColor(accent[0], accent[1], accent[2]); doc.setLineWidth(0.4)
+    doc.roundedRect(textX, pillY, pillW, 6, 3, 3, 'S')
+    doc.setTextColor(accent[0], accent[1], accent[2])
+    doc.text(pill, textX + 4, pillY + 4)
 
     // Player name
     let y = 60
@@ -139,7 +169,7 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
     // Consent declaration
     doc.setFont('helvetica', 'bold'); doc.setFontSize(11); doc.setTextColor(28, 28, 28)
     doc.text('Consent declaration', margin, y); y += 2.5
-    doc.setDrawColor(sr, sg, sb); doc.setLineWidth(0.7); doc.line(margin, y, margin + 30, y)
+    doc.setDrawColor(accent[0], accent[1], accent[2]); doc.setLineWidth(0.7); doc.line(margin, y, margin + 30, y)
     doc.setLineWidth(0.2); y += 8
     doc.setFont('helvetica', 'normal'); doc.setFontSize(10); doc.setTextColor(55, 55, 55)
     const statement =
@@ -161,7 +191,7 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
     // Guardian details
     doc.setFont('helvetica', 'bold'); doc.setFontSize(11); doc.setTextColor(28, 28, 28)
     doc.text('Guardian details', margin, y); y += 2.5
-    doc.setDrawColor(sr, sg, sb); doc.setLineWidth(0.7); doc.line(margin, y, margin + 30, y)
+    doc.setDrawColor(accent[0], accent[1], accent[2]); doc.setLineWidth(0.7); doc.line(margin, y, margin + 30, y)
     doc.setLineWidth(0.2); y += 9
     const detail = (label: string, value?: string | null) => {
       doc.setFont('helvetica', 'normal'); doc.setFontSize(9.5); doc.setTextColor(120, 120, 128)

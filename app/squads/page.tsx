@@ -75,6 +75,9 @@ export default function SquadsPage() {
   const [outgoing, setOutgoing] = useState<MoveReq[]>([])
   // The squad whose players are shown in the card grid ("ageGroup:gender").
   const [selectedKey, setSelectedKey] = useState<string | null>(null)
+  // Per-squad attendance for the selected squad (requirement 3): attendance
+  // scoped to that squad's sessions, keyed by player user_id.
+  const [scopedAtt, setScopedAtt] = useState<Record<string, { present: number; total: number }>>({})
   // Per-squad "which coach to add" selection, keyed by "ageGroup:gender".
   const [pick, setPick] = useState<Record<string, string>>({})
   const [busy, setBusy] = useState<string | null>(null)
@@ -192,6 +195,25 @@ export default function SquadsPage() {
 
   useEffect(() => { load() }, [load])
 
+  // When a squad is selected, fetch attendance scoped to that squad's sessions.
+  useEffect(() => {
+    if (!selectedKey) { setScopedAtt({}); return }
+    let cancelled = false
+    ;(async () => {
+      try {
+        const res = await fetch(`/api/admin/players?squad=${encodeURIComponent(selectedKey)}`)
+        if (!res.ok) return
+        const data = await res.json()
+        const map: Record<string, { present: number; total: number }> = {}
+        for (const p of data.players || []) {
+          if (p.user_id) map[p.user_id] = { present: p.sessions_attended || 0, total: p.sessions_total || 0 }
+        }
+        if (!cancelled) setScopedAtt(map)
+      } catch { /* fall back to global attendance */ }
+    })()
+    return () => { cancelled = true }
+  }, [selectedKey])
+
   const assignmentsFor = (ageGroup: string, gender: string) =>
     assignments.filter((a) => a.age_group === ageGroup && a.gender === gender)
 
@@ -306,8 +328,10 @@ export default function SquadsPage() {
               <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
                 {selectedPlayers.map((p) => {
                   const st = statusLabel(p.status)
-                  const total = p.sessions_total || 0
-                  const rate = total > 0 ? Math.round(((p.sessions_attended || 0) / total) * 100) : null
+                  // Prefer squad-scoped attendance (this squad's sessions) when loaded.
+                  const att = (p.user_id && scopedAtt[p.user_id]) || { present: p.sessions_attended || 0, total: p.sessions_total || 0 }
+                  const total = att.total
+                  const rate = total > 0 ? Math.round((att.present / total) * 100) : null
                   return (
                     <div key={p.id} className="rounded-card border border-tm-border bg-tm-surface-hover p-4">
                       <div className="flex items-center gap-3">

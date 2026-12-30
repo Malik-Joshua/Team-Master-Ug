@@ -6,6 +6,7 @@ import { ageGroupFor, getCurrentSeasonYear } from '@/lib/ageGroups'
 import { effectiveSquad } from '@/lib/squads'
 import { getCoachSquadKeys } from '@/lib/squadCoaches'
 import { getLegacyPlayerTotals } from '@/lib/legacyStats'
+import { getSquadsForRecords, AGE_GROUPS } from '@/lib/recordSquads'
 
 export const dynamic = 'force-dynamic'
 
@@ -160,21 +161,50 @@ export async function GET(request: NextRequest) {
       console.error('Error fetching match stats:', matchStatsError)
     }
 
+    // Optional per-squad scoping (requirement 3, migration 069). When the
+    // caller asks for a squad ("U19:male"), a player's attendance counts only
+    // sessions tagged with that squad — PLUS any untagged session, which still
+    // counts for everyone so nothing silently drops to zero before records are
+    // tagged. Caps/tries stay career totals (uniform everywhere); only the
+    // operational attendance rate is squad-scoped.
+    const squadParam = (request.nextUrl.searchParams.get('squad') || '').trim()
+    let scopeAge: string | null = null
+    let scopeGender: string | null = null
+    if (squadParam) {
+      const [ag, g] = squadParam.split(':')
+      if (AGE_GROUPS.includes(ag) && (g === 'male' || g === 'female')) { scopeAge = ag; scopeGender = g }
+    }
+
     // Load training attendance so the roster can show sessions attended
     // alongside match performance. attendance_status uses single-letter
     // codes: 'P' present, 'X' absent, 'A' authorised/justified, 'I' injured.
     const { data: trainingAttendance, error: attendanceError } = await supabaseAdmin
       .from('training_attendance')
-      .select('player_id, attendance_status')
+      .select('player_id, attendance_status, session_id')
       .in('player_id', validPlayers.map((p: any) => p.user_id))
 
     if (attendanceError) {
       console.error('Error fetching training attendance:', attendanceError)
     }
 
+    // When scoping to a squad, work out which training sessions count: those
+    // tagged with the squad, plus any with no squad tag at all.
+    let sessionCounts: ((sessionId: string | null | undefined) => boolean) | null = null
+    if (scopeAge && scopeGender) {
+      const sessionIds = Array.from(new Set((trainingAttendance || []).map((r: any) => r.session_id).filter(Boolean))) as string[]
+      const tags = await getSquadsForRecords(supabaseAdmin, 'training', sessionIds)
+      sessionCounts = (sessionId) => {
+        if (!sessionId) return true
+        const t = tags[sessionId]
+        if (!t || t.length === 0) return true // untagged counts for everyone
+        return t.some((s) => s.ageGroup === scopeAge && s.gender === scopeGender)
+      }
+    }
+
     const attendanceByPlayer = new Map<string, { present: number; total: number }>()
     ;(trainingAttendance || []).forEach((row: any) => {
       if (!row.player_id) return
+      if (sessionCounts && !sessionCounts(row.session_id)) return
       const entry = attendanceByPlayer.get(row.player_id) || { present: 0, total: 0 }
       entry.total += 1
       if (String(row.attendance_status).toUpperCase() === 'P') entry.present += 1

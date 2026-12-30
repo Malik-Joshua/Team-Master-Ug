@@ -1384,6 +1384,7 @@ export default function PlayersPage() {
         <ImportPlayersModal
           onClose={() => setShowImportModal(false)}
           onImported={loadData}
+          existingPlayers={players as any}
         />
       )}
     </Layout>

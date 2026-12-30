@@ -17,7 +17,53 @@ interface ParsedRow {
   gender: string // 'male' | 'female' | ''
 }
 
-interface ResultRow { name: string; status: 'added' | 'emailed' | 'failed'; detail?: string }
+interface ResultRow { name: string; status: 'added' | 'emailed' | 'updated' | 'skipped' | 'failed'; detail?: string }
+
+// Existing roster player (from /api/admin/players) used to detect updates.
+export interface ExistingPlayer {
+  user_id: string
+  name: string
+  email?: string
+  position?: string
+  phone?: string
+  jersey_number?: string | number | null
+  date_of_birth?: string
+  gender?: string
+  squad?: string
+}
+
+const normName = (n: string) => String(n || '').trim().replace(/\s+/g, ' ').toLowerCase()
+
+// Fields an import is allowed to UPDATE on an existing player. Squad is
+// intentionally excluded — moving a player between squads is a separate,
+// approval-gated action, not a silent side effect of re-importing.
+type DiffField = { key: 'position' | 'phone' | 'jersey_number' | 'date_of_birth' | 'gender'; label: string; from: string; to: string }
+
+// Match a parsed row to an existing player: by real email first, then by name.
+function matchExisting(r: ParsedRow, existing: ExistingPlayer[]): ExistingPlayer | null {
+  const email = r.email.trim().toLowerCase()
+  if (email && !email.endsWith('@roster.local')) {
+    const byEmail = existing.find((e) => (e.email || '').trim().toLowerCase() === email)
+    if (byEmail) return byEmail
+  }
+  const n = normName(r.name)
+  return existing.find((e) => normName(e.name) === n) || null
+}
+
+// Which non-empty imported values differ from the existing player's.
+function diffFields(r: ParsedRow, e: ExistingPlayer): DiffField[] {
+  const out: DiffField[] = []
+  const add = (key: DiffField['key'], label: string, imported: string, current: string) => {
+    const imp = (imported || '').trim()
+    if (imp && imp.toLowerCase() !== (current || '').trim().toLowerCase()) out.push({ key, label, from: current || '—', to: imp })
+  }
+  add('position', 'Position', r.position, e.position || '')
+  add('phone', 'Phone', r.phone, e.phone || '')
+  add('jersey_number', 'Jersey', r.jersey_number, e.jersey_number != null ? String(e.jersey_number) : '')
+  add('date_of_birth', 'Date of birth', r.date_of_birth, e.date_of_birth || '')
+  add('gender', 'Gender', r.gender, e.gender || '')
+  return out
+}
 
 // Header label → stable key ("Date Of Birth" → "date_of_birth").
 const norm = (h: string) => h.toLowerCase().trim().replace(/[\s\-.]+/g, '_').replace(/[^a-z0-9_]/g, '')
@@ -40,7 +86,7 @@ function rowIssue(r: ParsedRow, all: ParsedRow[]): string | null {
   return null
 }
 
-export default function ImportPlayersModal({ onClose, onImported }: { onClose: () => void; onImported: () => void }) {
+export default function ImportPlayersModal({ onClose, onImported, existingPlayers = [] }: { onClose: () => void; onImported: () => void; existingPlayers?: ExistingPlayer[] }) {
   const [squadKey, setSquadKey] = useState('')
   const [rows, setRows] = useState<ParsedRow[]>([])
   const [fileName, setFileName] = useState('')
@@ -106,6 +152,20 @@ export default function ImportPlayersModal({ onClose, onImported }: { onClose: (
 
   const importable = rows.filter((r) => !rowIssue(r, rows))
 
+  // Per-row plan: new player, update of an existing one (with the field diffs),
+  // or an exact match with nothing to change.
+  type Plan = { action: 'new' | 'update' | 'nochange'; match: ExistingPlayer | null; changes: DiffField[] }
+  const planFor = (r: ParsedRow): Plan => {
+    const match = matchExisting(r, existingPlayers)
+    if (!match) return { action: 'new', match: null, changes: [] }
+    const changes = diffFields(r, match)
+    return { action: changes.length ? 'update' : 'nochange', match, changes }
+  }
+
+  const newCount = importable.filter((r) => planFor(r).action === 'new').length
+  const updateCount = importable.filter((r) => planFor(r).action === 'update').length
+  const nochangeCount = importable.filter((r) => planFor(r).action === 'nochange').length
+
   const runImport = async () => {
     if (!squad || importable.length === 0) return
     setImporting(true); setResults(null)
@@ -113,30 +173,44 @@ export default function ImportPlayersModal({ onClose, onImported }: { onClose: (
     const res: ResultRow[] = []
     for (let i = 0; i < importable.length; i++) {
       const p = importable[i]
-      const hasEmail = !!p.email.trim()
+      const plan = planFor(p)
       try {
-        const r = await fetch('/api/players', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            name: p.name,
-            email: p.email.trim() || placeholderEmail(p.name),
-            position: p.position,
-            phone: p.phone || undefined,
-            jersey_number: p.jersey_number || undefined,
-            date_of_birth: p.date_of_birth || undefined,
-            gender: p.gender || undefined,
-            squad_age_group: squad.ageGroup,
-            squad_gender: squad.gender,
-          }),
-        })
-        const j = await r.json()
-        if (!r.ok) {
-          res.push({ name: p.name, status: 'failed', detail: j.error || 'Failed' })
-        } else if (hasEmail && j.data?.emailSent) {
-          res.push({ name: p.name, status: 'emailed' })
+        if (plan.action === 'nochange') {
+          res.push({ name: p.name, status: 'skipped', detail: 'Already up to date' })
+        } else if (plan.action === 'update' && plan.match) {
+          // Update only the changed fields on the existing player; squad is left
+          // as-is (moving squads is a separate approval-gated action).
+          const payload: any = {}
+          for (const c of plan.changes) payload[c.key] = c.key === 'jersey_number' ? p.jersey_number : (p as any)[c.key]
+          const r = await fetch(`/api/players/${plan.match.user_id}`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+          })
+          const j = await r.json()
+          if (!r.ok) res.push({ name: p.name, status: 'failed', detail: j.error || 'Update failed' })
+          else res.push({ name: p.name, status: 'updated', detail: `Updated ${plan.changes.map((c) => c.label.toLowerCase()).join(', ')}` })
         } else {
-          res.push({ name: p.name, status: 'added', detail: hasEmail ? (j.data?.emailError || 'Email not sent') : 'No email — placeholder created' })
+          const hasEmail = !!p.email.trim()
+          const r = await fetch('/api/players', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              name: p.name,
+              email: p.email.trim() || placeholderEmail(p.name),
+              position: p.position,
+              phone: p.phone || undefined,
+              jersey_number: p.jersey_number || undefined,
+              date_of_birth: p.date_of_birth || undefined,
+              gender: p.gender || undefined,
+              squad_age_group: squad.ageGroup,
+              squad_gender: squad.gender,
+            }),
+          })
+          const j = await r.json()
+          if (!r.ok) res.push({ name: p.name, status: 'failed', detail: j.error || 'Failed' })
+          else if (hasEmail && j.data?.emailSent) res.push({ name: p.name, status: 'emailed' })
+          else res.push({ name: p.name, status: 'added', detail: hasEmail ? (j.data?.emailError || 'Email not sent') : 'No email — placeholder created' })
         }
       } catch (e: any) {
         res.push({ name: p.name, status: 'failed', detail: e?.message || 'Network error' })
@@ -148,7 +222,8 @@ export default function ImportPlayersModal({ onClose, onImported }: { onClose: (
     onImported()
   }
 
-  const addedCount = results?.filter((r) => r.status !== 'failed').length ?? 0
+  const addedCount = results?.filter((r) => r.status === 'added' || r.status === 'emailed').length ?? 0
+  const updatedCount = results?.filter((r) => r.status === 'updated').length ?? 0
   const failedCount = results?.filter((r) => r.status === 'failed').length ?? 0
 
   return (
@@ -194,6 +269,7 @@ export default function ImportPlayersModal({ onClose, onImported }: { onClose: (
                 <div>
                   <p className="text-sm text-tm-text-3 mb-2">
                     {importable.length} of {rows.length} row{rows.length === 1 ? '' : 's'} ready{rows.length - importable.length > 0 ? ` · ${rows.length - importable.length} need a fix` : ''}
+                    {importable.length > 0 && <span> — <span className="text-success">{newCount} new</span>, <span className="text-tm-text-1">{updateCount} to update</span>, {nochangeCount} unchanged</span>}
                   </p>
                   <div className="border border-tm-border rounded-lg overflow-hidden max-h-64 overflow-y-auto">
                     <table className="w-full text-sm">
@@ -202,12 +278,13 @@ export default function ImportPlayersModal({ onClose, onImported }: { onClose: (
                           <th className="px-3 py-2">Name</th>
                           <th className="px-3 py-2">Position</th>
                           <th className="px-3 py-2">Email</th>
-                          <th className="px-3 py-2">Status</th>
+                          <th className="px-3 py-2">Action</th>
                         </tr>
                       </thead>
                       <tbody>
                         {rows.map((r, i) => {
                           const issue = rowIssue(r, rows)
+                          const plan = issue ? null : planFor(r)
                           return (
                             <tr key={i} className="border-t border-tm-border">
                               <td className="px-3 py-2 text-tm-text-1">{r.name || '—'}</td>
@@ -216,8 +293,14 @@ export default function ImportPlayersModal({ onClose, onImported }: { onClose: (
                               <td className="px-3 py-2">
                                 {issue ? (
                                   <span className="inline-flex items-center gap-1 text-[#E05757] text-xs"><AlertCircle className="w-3.5 h-3.5" /> {issue}</span>
+                                ) : plan!.action === 'new' ? (
+                                  <span className="inline-flex items-center gap-1 text-success text-xs"><CheckCircle className="w-3.5 h-3.5" /> New</span>
+                                ) : plan!.action === 'update' ? (
+                                  <span className="inline-flex items-center gap-1 text-tm-secondary text-xs" title={plan!.changes.map((c) => `${c.label}: ${c.from} → ${c.to}`).join('\n')}>
+                                    <AlertCircle className="w-3.5 h-3.5" /> Update ({plan!.changes.length} change{plan!.changes.length === 1 ? '' : 's'})
+                                  </span>
                                 ) : (
-                                  <span className="inline-flex items-center gap-1 text-success text-xs"><CheckCircle className="w-3.5 h-3.5" /> Ready</span>
+                                  <span className="text-tm-text-3 text-xs" title="This player already matches the file">No change</span>
                                 )}
                               </td>
                             </tr>
@@ -226,6 +309,9 @@ export default function ImportPlayersModal({ onClose, onImported }: { onClose: (
                       </tbody>
                     </table>
                   </div>
+                  {updateCount > 0 && (
+                    <p className="text-xs text-tm-text-3 mt-2">Rows matching an existing player (by email, else name) will <strong className="text-tm-text-1">update</strong> that player — hover a row to see exactly what changes. Squad is never changed by import.</p>
+                  )}
                 </div>
               )}
             </>
@@ -235,7 +321,7 @@ export default function ImportPlayersModal({ onClose, onImported }: { onClose: (
             <div>
               <div className="flex items-center gap-2 mb-3">
                 <CheckCircle className="w-5 h-5 text-success" />
-                <p className="font-semibold text-tm-text-1">{addedCount} player{addedCount === 1 ? '' : 's'} added to {squad?.name}{failedCount > 0 ? ` · ${failedCount} failed` : ''}</p>
+                <p className="font-semibold text-tm-text-1">{addedCount} added{updatedCount > 0 ? ` · ${updatedCount} updated` : ''} · {squad?.name}{failedCount > 0 ? ` · ${failedCount} failed` : ''}</p>
               </div>
               <div className="border border-tm-border rounded-lg overflow-hidden max-h-72 overflow-y-auto">
                 <table className="w-full text-sm">
@@ -248,6 +334,10 @@ export default function ImportPlayersModal({ onClose, onImported }: { onClose: (
                             <span className="text-[#E05757] text-xs">{r.detail}</span>
                           ) : r.status === 'emailed' ? (
                             <span className="text-success text-xs">Added · emailed</span>
+                          ) : r.status === 'updated' ? (
+                            <span className="text-tm-secondary text-xs">{r.detail}</span>
+                          ) : r.status === 'skipped' ? (
+                            <span className="text-tm-text-3 text-xs">No change</span>
                           ) : (
                             <span className="text-warning text-xs">Added · {r.detail}</span>
                           )}
@@ -275,7 +365,7 @@ export default function ImportPlayersModal({ onClose, onImported }: { onClose: (
                 disabled={!squad || importable.length === 0 || importing}
                 className="px-4 py-2 bg-tm-secondary text-tm-on-secondary rounded-[6px] text-sm font-semibold hover:opacity-90 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
               >
-                {importing ? 'Importing…' : `Import ${importable.length || ''} player${importable.length === 1 ? '' : 's'}`}
+                {importing ? 'Importing…' : updateCount > 0 ? `Import ${newCount} new · update ${updateCount}` : `Import ${importable.length || ''} player${importable.length === 1 ? '' : 's'}`}
               </button>
             )}
           </div>

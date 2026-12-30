@@ -50,13 +50,27 @@ export async function POST(request: NextRequest) {
     const body = await request.json()
     const { name, phone, category, jersey_number, height_cm, weight_kg, status } = body
     const gender = body.gender === 'male' || body.gender === 'female' ? body.gender : null
-    const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : body.email
+    // Roster-only (login-less) players — minors/imports with no inbox. They
+    // still get an internal placeholder account so every query keeps working,
+    // but no login email is sent and the UI hides credential features.
+    const roster_only = body.roster_only === true
+    const bio_band_note = typeof body.bio_band_note === 'string' && body.bio_band_note.trim() ? body.bio_band_note.trim().slice(0, 500) : null
+    const nameSlug = String(name || 'player').toLowerCase().replace(/[^a-z0-9]+/g, '.').replace(/^\.|\.$/g, '').slice(0, 24) || 'player'
+    let email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : body.email
+    // A roster-only player (or any add with no email) gets a non-deliverable
+    // placeholder so the account can exist without a real inbox.
+    if ((!email || !String(email).trim()) && roster_only) {
+      email = `${nameSlug}.${Date.now()}${Math.floor(Math.random() * 1000)}@roster.local`
+    }
 
     // Optional explicit squad placement (e.g. the CSV importer picks a target
     // squad for everyone in the file). Validated against the allowed values.
     const AGE_GROUPS = ['U13', 'U15', 'U17', 'U19', 'Senior']
     const squad_age_group = AGE_GROUPS.includes(body.squad_age_group) ? body.squad_age_group : null
     const squad_gender = body.squad_gender === 'male' || body.squad_gender === 'female' ? body.squad_gender : null
+    // Dual registration — an optional SECOND squad the player is registered in.
+    const secondary_squad_age_group = AGE_GROUPS.includes(body.secondary_squad_age_group) ? body.secondary_squad_age_group : null
+    const secondary_squad_gender = body.secondary_squad_gender === 'male' || body.secondary_squad_gender === 'female' ? body.secondary_squad_gender : null
 
     // Validate required fields
     if (!name || !email || !body.position) {
@@ -140,23 +154,34 @@ export async function POST(request: NextRequest) {
     }
 
     // Create user profile
-    const { data: profileData, error: profileError } = await supabase
+    const baseProfile: any = {
+      user_id: authData.user.id,
+      unique_id: uniqueId,
+      name,
+      email,
+      phone: phone || null,
+      role: 'player',
+      status: status || 'active',
+      ...(gender ? { gender } : {}),
+      // The club is already set up by whoever invited them — never send an
+      // invited player to the Club Setup wizard.
+      onboarding_completed: true,
+    }
+    // roster_only + bio_band_note are from migration 076 — added separately so
+    // the insert still works without them if that migration isn't applied yet.
+    const profileExtras = { roster_only, ...(bio_band_note ? { bio_band_note } : {}) }
+    let { data: profileData, error: profileError } = await supabase
       .from('user_profiles')
-      .insert({
-        user_id: authData.user.id,
-        unique_id: uniqueId,
-        name,
-        email,
-        phone: phone || null,
-        role: 'player',
-        status: status || 'active',
-        ...(gender ? { gender } : {}),
-        // The club is already set up by whoever invited them — never send an
-        // invited player to the Club Setup wizard.
-        onboarding_completed: true,
-      })
+      .insert({ ...baseProfile, ...profileExtras })
       .select()
       .single()
+    if (profileError && (profileError.code === '42703' || profileError.code === 'PGRST204' || /column .* does not exist|schema cache/i.test(profileError.message || ''))) {
+      ({ data: profileData, error: profileError } = await supabase
+        .from('user_profiles')
+        .insert(baseProfile)
+        .select()
+        .single())
+    }
 
     if (profileError) {
       // Clean up auth user if profile creation fails
@@ -177,16 +202,27 @@ export async function POST(request: NextRequest) {
       height_cm: height_cm ? parseInt(height_cm) : null,
       weight_kg: weight_kg ? parseFloat(weight_kg) : null,
     }
+    const isColErr = (e: any) => !!e && (e.code === '42703' || e.code === 'PGRST204' || /column .* does not exist|schema cache/i.test(e.message || ''))
     const squadCols = squad_age_group ? { squad_age_group, squad_gender } : {}
+    const secondaryCols = secondary_squad_age_group ? { secondary_squad_age_group, secondary_squad_gender } : {}
     let { data: playerRecord, error: playerError } = await supabase
       .from('players')
-      .insert({ ...basePlayer, ...squadCols })
+      .insert({ ...basePlayer, ...squadCols, ...secondaryCols })
       .select()
       .single()
 
-    // If the squad columns aren't there yet (migration 068 not run), retry
-    // without them rather than failing the whole import row.
-    if (playerError && squad_age_group && (playerError.code === '42703' || playerError.code === 'PGRST204' || /column .* does not exist|schema cache/i.test(playerError.message || ''))) {
+    // If the SECONDARY squad columns aren't there yet (migration 076 not run),
+    // retry keeping the primary squad.
+    if (playerError && secondary_squad_age_group && isColErr(playerError)) {
+      ({ data: playerRecord, error: playerError } = await supabase
+        .from('players')
+        .insert({ ...basePlayer, ...squadCols })
+        .select()
+        .single())
+    }
+    // If the PRIMARY squad columns aren't there yet (migration 068 not run),
+    // retry without them rather than failing the whole import row.
+    if (playerError && squad_age_group && isColErr(playerError)) {
       ({ data: playerRecord, error: playerError } = await supabase
         .from('players')
         .insert(basePlayer)

@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useCallback } from 'react'
 import { toast } from '@/lib/toast'
+import { SQUAD_DEFS } from '@/lib/squads'
 import Layout from '@/components/Layout'
 import ConceptStatCard from '@/components/ConceptStatCard'
 import { PageHeader, Button, Card, StatGrid } from '@/components/ui'
@@ -68,6 +69,12 @@ export default function PlayersPage() {
   const [filterStatus, setFilterStatus] = useState<string>('all')
   const [squadFilter, setSquadFilter] = useState<string>('all')
   const [showAddModal, setShowAddModal] = useState(false)
+  // Roster-only (login-less) toggle for the Add form — makes email optional.
+  const [addRosterOnly, setAddRosterOnly] = useState(false)
+  // Edit-only fields (migration 076): dual registration, bio-band note, roster-only.
+  const [editSecondary, setEditSecondary] = useState('')
+  const [editBioNote, setEditBioNote] = useState('')
+  const [editRosterOnly, setEditRosterOnly] = useState(false)
   const [showImportModal, setShowImportModal] = useState(false)
   const [showEditModal, setShowEditModal] = useState(false)
   const [showViewModal, setShowViewModal] = useState(false)
@@ -359,6 +366,17 @@ export default function PlayersPage() {
     return () => { document.body.style.overflow = prev }
   }, [anyModalOpen])
 
+  // Initialise the edit-only registration fields (migration 076) when the Edit
+  // modal opens for a player.
+  useEffect(() => {
+    if (showEditModal && selectedPlayer) {
+      const sp: any = selectedPlayer
+      setEditSecondary(sp.secondary_squad_age_group ? `${sp.secondary_squad_age_group}:${sp.secondary_squad_gender || 'male'}` : '')
+      setEditBioNote(sp.bio_band_note || '')
+      setEditRosterOnly(!!sp.roster_only)
+    }
+  }, [showEditModal, selectedPlayer])
+
   // Load club captain status when players are loaded and user is admin
   useEffect(() => {
     if (user?.role === 'admin' && players.length > 0) {
@@ -372,7 +390,7 @@ export default function PlayersPage() {
       const response = await fetch('/api/players', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(playerForm),
+        body: JSON.stringify({ ...playerForm, roster_only: addRosterOnly }),
       })
 
       if (!response.ok) {
@@ -439,6 +457,10 @@ export default function PlayersPage() {
           guardian_relationship: playerForm.guardian_relationship,
           guardian_phone: playerForm.guardian_phone,
           guardian_email: playerForm.guardian_email,
+          secondary_squad_age_group: editSecondary ? editSecondary.split(':')[0] : null,
+          secondary_squad_gender: editSecondary ? editSecondary.split(':')[1] : null,
+          bio_band_note: editBioNote,
+          roster_only: editRosterOnly,
         }),
       })
 
@@ -916,8 +938,8 @@ export default function PlayersPage() {
                   <input type="text" value={playerForm.name} onChange={(e) => setPlayerForm({ ...playerForm, name: e.target.value })} className="tm-input" required />
                 </div>
                 <div>
-                  <label className="block text-sm font-semibold text-tm-text-1 mb-2">Email *</label>
-                  <input type="email" value={playerForm.email} onChange={(e) => setPlayerForm({ ...playerForm, email: e.target.value })} className="tm-input" required />
+                  <label className="block text-sm font-semibold text-tm-text-1 mb-2">Email {addRosterOnly ? '(optional)' : '*'}</label>
+                  <input type="email" value={playerForm.email} onChange={(e) => setPlayerForm({ ...playerForm, email: e.target.value })} className="tm-input" required={!addRosterOnly} placeholder={addRosterOnly ? 'Leave blank — no login needed' : ''} />
                 </div>
                 <div>
                   <label className="block text-sm font-semibold text-tm-text-1 mb-2">Phone</label>
@@ -957,12 +979,17 @@ export default function PlayersPage() {
                   </select>
                 </div>
               </div>
+              {/* Roster-only (login-less): minors/imports with no inbox. */}
+              <label className="flex items-start gap-2 mt-4 text-sm text-tm-text-1 cursor-pointer">
+                <input type="checkbox" checked={addRosterOnly} onChange={(e) => setAddRosterOnly(e.target.checked)} className="mt-0.5" />
+                <span>Roster-only player (no login) — for minors or imports with no email. No account email is sent; staff manage the record. <span className="text-tm-text-3">Email becomes optional.</span></span>
+              </label>
             </div>
             <div className="p-4 sm:p-6 border-t border-tm-border flex justify-end space-x-3">
-              <button onClick={() => setShowAddModal(false)} className="px-6 py-2 border border-tm-border rounded-[6px] font-semibold text-tm-text-1 hover:bg-tm-surface-hover transition-colors" disabled={saving}>
+              <button onClick={() => { setShowAddModal(false); setAddRosterOnly(false) }} className="px-6 py-2 border border-tm-border rounded-[6px] font-semibold text-tm-text-1 hover:bg-tm-surface-hover transition-colors" disabled={saving}>
                 Cancel
               </button>
-              <button onClick={handleAddPlayer} className="px-6 py-2 bg-tm-secondary text-tm-on-secondary rounded-[6px] font-semibold hover:opacity-90 transition-colors flex items-center disabled:opacity-50 disabled:cursor-not-allowed" disabled={saving || !playerForm.name || !playerForm.email || !playerForm.position}>
+              <button onClick={handleAddPlayer} className="px-6 py-2 bg-tm-secondary text-tm-on-secondary rounded-[6px] font-semibold hover:opacity-90 transition-colors flex items-center disabled:opacity-50 disabled:cursor-not-allowed" disabled={saving || !playerForm.name || (!addRosterOnly && !playerForm.email) || !playerForm.position}>
                 <Save className="w-4 h-4 mr-2" />
                 {saving ? 'Adding...' : 'Add Player'}
               </button>
@@ -1042,6 +1069,32 @@ export default function PlayersPage() {
                     </div>
                   </div>
                   <p className="text-xs text-tm-text-3">Guardian details are required for players under 18.</p>
+                </div>
+              )}
+
+              {/* Squads & registration type — data admin / admin only (migration 076) */}
+              {(user?.role === 'data_admin' || user?.role === 'admin') && (
+                <div className="mt-5 pt-4 border-t border-tm-border space-y-4">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-tm-text-3">Squad registration</p>
+                  <div>
+                    <label className="block text-sm font-semibold text-tm-text-1 mb-2">Also registered in (dual registration)</label>
+                    <select value={editSecondary} onChange={(e) => setEditSecondary(e.target.value)} className="tm-input">
+                      <option value="">None — single squad</option>
+                      {SQUAD_DEFS.map((s) => (
+                        <option key={s.name} value={`${s.ageGroup}:${s.gender}`}>{s.name}</option>
+                      ))}
+                    </select>
+                    <p className="mt-1 text-xs text-tm-text-3">A second squad this player is officially part of — they appear on both rosters.</p>
+                  </div>
+                  <div>
+                    <label className="block text-sm font-semibold text-tm-text-1 mb-2">Bio-banding note</label>
+                    <input type="text" value={editBioNote} onChange={(e) => setEditBioNote(e.target.value)} placeholder="e.g. early maturer — review against age group" className="tm-input" />
+                    <p className="mt-1 text-xs text-tm-text-3">Advisory note on physical maturity for relative-age reviews.</p>
+                  </div>
+                  <label className="flex items-start gap-2 text-sm text-tm-text-1 cursor-pointer">
+                    <input type="checkbox" checked={editRosterOnly} onChange={(e) => setEditRosterOnly(e.target.checked)} className="mt-0.5" />
+                    <span>Roster-only (no login) — managed by staff, no account email.</span>
+                  </label>
                 </div>
               )}
             </div>

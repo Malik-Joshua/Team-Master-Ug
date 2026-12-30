@@ -112,7 +112,31 @@ export async function PATCH(
       }
     }
 
-    return NextResponse.json({ success: true })
+    // Dual registration + bio-band + roster-only (migration 076). Admin/data
+    // admin only, and best-effort so base edits aren't blocked before 076 runs.
+    let registrationMigrationRequired = false
+    if (profile.role === 'admin' || profile.role === 'data_admin') {
+      const isColErr = (e: any) => !!e && (e.code === '42703' || e.code === 'PGRST204' || /column .* does not exist|could not find the .* column|schema cache/i.test(e.message || ''))
+      const AG = ['U13', 'U15', 'U17', 'U19', 'Senior']
+      const profExtra: any = {}
+      if (body.bio_band_note !== undefined) profExtra.bio_band_note = body.bio_band_note || null
+      if (body.roster_only !== undefined) profExtra.roster_only = body.roster_only === true
+      if (Object.keys(profExtra).length) {
+        const { error } = await supabaseAdmin.from('user_profiles').update(profExtra).eq('user_id', playerId)
+        if (error) { if (isColErr(error)) registrationMigrationRequired = true; else throw error }
+      }
+      const playerExtra: any = {}
+      if (body.secondary_squad_age_group !== undefined) {
+        playerExtra.secondary_squad_age_group = AG.includes(body.secondary_squad_age_group) ? body.secondary_squad_age_group : null
+        playerExtra.secondary_squad_gender = (body.secondary_squad_gender === 'male' || body.secondary_squad_gender === 'female') ? body.secondary_squad_gender : null
+      }
+      if (Object.keys(playerExtra).length) {
+        const { error } = await supabaseAdmin.from('players').update(playerExtra).eq('user_id', playerId)
+        if (error) { if (isColErr(error)) registrationMigrationRequired = true; else throw error }
+      }
+    }
+
+    return NextResponse.json({ success: true, registrationMigrationRequired })
   } catch (error: any) {
     console.error('Error updating player:', error)
     return NextResponse.json(

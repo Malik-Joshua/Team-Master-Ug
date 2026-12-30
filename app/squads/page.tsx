@@ -24,6 +24,10 @@ interface Player {
   player_number_display?: string | null
   squad_age_group?: string | null
   squad_gender?: string | null
+  secondary_squad_age_group?: string | null
+  secondary_squad_gender?: string | null
+  secondary_squad?: string | null
+  roster_only?: boolean
   games_played?: number
   sessions_attended?: number
   sessions_total?: number
@@ -47,8 +51,17 @@ function statusLabel(status: string): { text: string; tone: string } {
 // Gender-forgiving squad match, mirroring the roster scoping: a player belongs
 // to a squad when the age group matches and their gender is unset or equal.
 function squadMatches(p: Player, ageGroup: string, gender: string) {
-  if (p.squad_age_group !== ageGroup) return false
-  return p.squad_gender == null || p.squad_gender === gender
+  // Primary squad.
+  if (p.squad_age_group === ageGroup && (p.squad_gender == null || p.squad_gender === gender)) return true
+  // Dual registration — also a member of their secondary squad's roster.
+  if (p.secondary_squad_age_group === ageGroup && (p.secondary_squad_gender == null || p.secondary_squad_gender === gender)) return true
+  return false
+}
+
+// True when this is the player's SECONDARY (dual-registered) squad, not primary.
+function isSecondarySquad(p: Player, ageGroup: string, gender: string) {
+  const primary = p.squad_age_group === ageGroup && (p.squad_gender == null || p.squad_gender === gender)
+  return !primary && p.secondary_squad_age_group === ageGroup
 }
 
 export default function SquadsPage() {
@@ -309,6 +322,12 @@ export default function SquadsPage() {
                           <p className="font-bold text-tm-text-1 truncate">{p.name}</p>
                           <p className="text-xs text-tm-text-3 capitalize truncate">{formatPosition(p.position)}{p.category ? ` • ${p.category}` : ''}</p>
                           <p className="text-xs text-tm-text-3">Jersey: {p.jersey_number != null && p.jersey_number !== '' ? `#${p.jersey_number}` : '—'}{p.player_number_display ? ` · ${p.player_number_display}` : ''}</p>
+                          {(isSecondarySquad(p, selected.age_group, selected.gender) || p.roster_only) && (
+                            <div className="flex flex-wrap items-center gap-1 mt-1">
+                              {isSecondarySquad(p, selected.age_group, selected.gender) && <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-tm-secondary/15 text-tm-secondary" title={`Primary squad: ${p.squad_age_group || '—'}`}>Dual-registered</span>}
+                              {p.roster_only && <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-tm-surface text-tm-text-3" title="Roster-only — no login account">No login</span>}
+                            </div>
+                          )}
                         </div>
                       </div>
                       <div className="grid grid-cols-3 gap-2 mt-3">

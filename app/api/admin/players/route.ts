@@ -263,6 +263,15 @@ export async function GET(request: NextRequest) {
         squad_gender: eff.gender,
         // True when the player sits in an explicitly-assigned squad.
         squad_explicit: !!details.squad_age_group,
+        // Dual registration — optional second squad (migration 076).
+        secondary_squad_age_group: details.secondary_squad_age_group ?? null,
+        secondary_squad_gender: details.secondary_squad_gender ?? null,
+        secondary_squad: details.secondary_squad_age_group
+          ? effectiveSquad({ squadAgeGroup: details.secondary_squad_age_group, squadGender: details.secondary_squad_gender, derivedAgeGroup: details.secondary_squad_age_group, gender: details.secondary_squad_gender }).name
+          : null,
+        // Roster-only (login-less) + bio-banding note (migration 076).
+        roster_only: player.roster_only ?? false,
+        bio_band_note: player.bio_band_note ?? null,
         height_cm: details.height_cm || null,
         weight_kg: details.weight_kg || null,
         status: player.status || 'active',

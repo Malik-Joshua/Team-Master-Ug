@@ -1056,6 +1056,10 @@ export default function FixturesPage() {
       toast('Please enter all 3 group-stage opponents.')
       return
     }
+    if (createSquads.length === 0) {
+      toast('Pick which squad this tournament is for')
+      return
+    }
     setCreatingFixture(true)
     try {
       const res = await fetch('/api/tournaments', {
@@ -1068,11 +1072,12 @@ export default function FixturesPage() {
           day2_date: sevensDay2 || null,
           squad: sevensSquad,
           groupOpponents: opponents,
+          squads: createSquads,
         }),
       })
       const data = await res.json()
       if (!res.ok) throw new Error(data.error || 'Failed to create tournament')
-      toast('Sevens tournament created! Track it and record each game from the Team Manager dashboard → Sevens Tournaments.')
+      toast(data.squadWarning || 'Sevens tournament created! Track it and record each game from the Team Manager dashboard → Sevens Tournaments.')
       setShowCreateFixtureForm(false)
       setSevensName(''); setSevensDay2(''); setSevensOpponents(['', '', '']); setSevensSquad([])
       setFixtureForm({
@@ -3478,8 +3483,8 @@ export default function FixturesPage() {
                     <SquadMultiPicker
                       value={createSquads}
                       onChange={setCreateSquads}
-                      label="Squad(s) for this fixture"
-                      hint="Which squad plays this fixture? Pick more than one only for a combined fixture."
+                      label={fixtureForm.tournament_type === 'sevens' ? 'Squad(s) for this tournament' : 'Squad(s) for this fixture'}
+                      hint={fixtureForm.tournament_type === 'sevens' ? 'Which squad plays this tournament? Every group game is tagged to it. Pick more than one only for a combined entry.' : 'Which squad plays this fixture? Pick more than one only for a combined fixture.'}
                     />
                   </div>
 
@@ -3564,7 +3569,7 @@ export default function FixturesPage() {
                   <div className="flex gap-3 pt-4 border-t border-tm-border">
                     <button
                       onClick={handleCreateFixture}
-                      disabled={creatingFixture || (fixtureForm.tournament_type !== 'sevens' && createSquads.length === 0)}
+                      disabled={creatingFixture || createSquads.length === 0}
                       className="flex-1 px-6 py-3 bg-tm-secondary text-tm-on-secondary rounded-[6px] hover:opacity-90 transition-all duration-300 font-semibold shadow-soft hover:shadow-medium disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center justify-center"
                     >
                       <Save className="w-5 h-5 mr-2" />

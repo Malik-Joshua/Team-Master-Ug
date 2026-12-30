@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { createClient as createServiceClient } from '@supabase/supabase-js'
+import { setRecordSquads } from '@/lib/recordSquads'
 
 export const dynamic = 'force-dynamic'
 
@@ -95,7 +96,7 @@ export async function POST(request: NextRequest) {
     if ('error' in auth) return auth.error
 
     const body = await request.json()
-    const { name, venue, day1_date, day2_date, squad, groupOpponents } = body
+    const { name, venue, day1_date, day2_date, squad, groupOpponents, squads } = body
 
     if (!name || !String(name).trim()) {
       return NextResponse.json({ error: 'Tournament name is required' }, { status: 400 })
@@ -159,6 +160,21 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: `Could not create group games: ${gErr.message}` }, { status: 500 })
     }
 
+    // 2b. Tag every group game with the squad(s) the tournament concerns, so
+    // sevens games differentiate by squad like any other record (non-fatal).
+    let squadWarning: string | undefined
+    if (Array.isArray(squads) && squads.length > 0) {
+      for (const game of createdGames || []) {
+        try {
+          const res = await setRecordSquads(admin, 'match', game.id, squads)
+          if ((res as any).migrationRequired) squadWarning = 'Tournament saved, but squads were not tagged — run migration 069_record_squads.sql.'
+        } catch (e) {
+          console.error('[tournaments create] squad tag failed:', e)
+          squadWarning = 'Tournament saved, but its squad tags could not be set.'
+        }
+      }
+    }
+
     // 3. Save the shared squad + copy it into each group game's selection
     if (squadIds.length > 0) {
       await admin.from('tournament_squad').insert(
@@ -175,7 +191,7 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    return NextResponse.json({ tournament: { ...tournament, squad: squadIds } }, { status: 201 })
+    return NextResponse.json({ tournament: { ...tournament, squad: squadIds }, squadWarning }, { status: 201 })
   } catch (err: any) {
     return NextResponse.json({ error: err.message || 'Failed to create tournament' }, { status: 500 })
   }

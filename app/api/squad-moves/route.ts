@@ -14,6 +14,21 @@ const COACH_ROLES = ['coach', 'asst_coach']
 const isMissingTable = (e: any) =>
   !!e && (e.code === '42P01' || e.code === 'PGRST205' || /schema cache|could not find the table/i.test(e.message || ''))
 
+const isMissingColumn = (e: any) =>
+  !!e && (e.code === '42703' || e.code === 'PGRST204' || /column .* does not exist|could not find the .* column/i.test(e.message || ''))
+
+// Whole years between a date of birth and now; null if unparseable.
+function ageFromDob(dob?: string | null): number | null {
+  if (!dob) return null
+  const d = new Date(dob)
+  if (isNaN(d.getTime())) return null
+  const now = new Date()
+  let age = now.getFullYear() - d.getFullYear()
+  const m = now.getMonth() - d.getMonth()
+  if (m < 0 || (m === 0 && now.getDate() < d.getDate())) age--
+  return age
+}
+
 function admin() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY
@@ -69,6 +84,12 @@ export async function GET(request: NextRequest) {
       requested_by_name: nameById[r.requested_by] || 'Unknown',
       requested_by: r.requested_by,
       created_at: r.created_at,
+      is_minor_move: !!r.is_minor_move,
+      bands_up: r.bands_up ?? 0,
+      override_by_admin: !!r.override_by_admin,
+      override_reason: r.override_reason || null,
+      guardian_approved: !!r.guardian_approved,
+      guardian_note: r.guardian_note || null,
     })
 
     if (MANAGER_ROLES.includes(profile.role)) {
@@ -117,19 +138,44 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'That player is already in this squad.' }, { status: 400 })
     }
 
-    // Authorise: only a coach/asst_coach may request a move, and only for a
-    // player who is currently in one of the squads they coach. Admins assign
-    // coaches to squads but do not request/approve moves.
-    if (!COACH_ROLES.includes(profile.role)) {
+    // How many age groups UP is this move, and is the player a minor? (Welfare
+    // rules: cap one group up; minors need guardian sign-off at accept time.)
+    const fromIdx = current.ageGroup ? AGE_GROUPS.indexOf(current.ageGroup) : -1
+    const toIdx = AGE_GROUPS.indexOf(to_age_group)
+    const bandsUp = fromIdx >= 0 ? Math.max(0, toIdx - fromIdx) : 0
+    const { data: playerRow } = await supabaseAdmin.from('players').select('date_of_birth').eq('user_id', player_user_id).maybeSingle()
+    const age = ageFromDob(playerRow?.date_of_birth)
+    const isMinor = age != null ? age < 18 : current.ageGroup !== 'Senior'
+    const isMinorMove = isMinor && bandsUp >= 1
+    const override_reason = typeof body.override_reason === 'string' ? body.override_reason.trim().slice(0, 500) : ''
+
+    const isAdmin = MANAGER_ROLES.includes(profile.role)
+    const isCoach = COACH_ROLES.includes(profile.role)
+
+    // Authorise + enforce the playing-up cap.
+    //  Coaches request moves for players in a squad they coach, capped at ONE
+    //  age group up. Admins don't do ordinary moves, but CAN override the cap
+    //  for a bigger jump by supplying a reason (still routed to a coach to
+    //  accept, with guardian sign-off for minors).
+    if (isCoach) {
+      const keys = (await getCoachSquadKeys(supabaseAdmin, authUser.id)) || new Set<string>()
+      const coachSquads = [...keys].map((k) => { const [ag, g] = k.split(':'); return { ag, g } })
+      const canManage = !!current.ageGroup && coachSquads.some((cs) => cs.ag === current.ageGroup && (current.gender == null || current.gender === cs.g))
+      if (!canManage) {
+        return NextResponse.json({ error: "You can only move players who are in a squad you coach." }, { status: 403 })
+      }
+      if (bandsUp > 1) {
+        return NextResponse.json({ error: `A player can't be moved more than one age group up (${current.ageGroup} → ${to_age_group}). Ask an admin to override this if it's genuinely needed.`, capExceeded: true }, { status: 409 })
+      }
+    } else if (isAdmin) {
+      if (bandsUp <= 1) {
+        return NextResponse.json({ error: "Admins don't request ordinary moves — the squad's coach does. An admin override only applies to a jump of more than one age group." }, { status: 403 })
+      }
+      if (!override_reason) {
+        return NextResponse.json({ error: 'To override the one-age-group cap, add a short reason for the record.' }, { status: 400 })
+      }
+    } else {
       return NextResponse.json({ error: 'Only coaches can request squad moves.' }, { status: 403 })
-    }
-    const keys = (await getCoachSquadKeys(supabaseAdmin, authUser.id)) || new Set<string>()
-    const coachSquads = [...keys].map((k) => { const [ag, g] = k.split(':'); return { ag, g } })
-    // Same gender-forgiving match as the roster: a coach manages players in
-    // their age group, including ones whose gender isn't set yet.
-    const canManage = !!current.ageGroup && coachSquads.some((cs) => cs.ag === current.ageGroup && (current.gender == null || current.gender === cs.g))
-    if (!canManage) {
-      return NextResponse.json({ error: "You can only move players who are in a squad you coach." }, { status: 403 })
     }
 
     // The receiving squad must have a coach to accept/reject the request —
@@ -139,19 +185,34 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'That squad has no coach yet. Ask an admin to assign one before moving a player in.' }, { status: 409 })
     }
 
-    const { data: created, error: insErr } = await supabaseAdmin
-      .from('squad_move_requests')
-      .insert({
-        player_user_id,
-        from_age_group: current.ageGroup,
-        from_gender: current.gender,
-        to_age_group,
-        to_gender,
-        requested_by: authUser.id,
-        note,
-      })
-      .select()
-      .single()
+    const baseRow: any = {
+      player_user_id,
+      from_age_group: current.ageGroup,
+      from_gender: current.gender,
+      to_age_group,
+      to_gender,
+      requested_by: authUser.id,
+      note,
+    }
+    // Welfare/audit columns from migration 076 — added separately so the insert
+    // still works (without them) if that migration hasn't been run yet.
+    const extraRow = {
+      ...baseRow,
+      is_minor_move: isMinorMove,
+      bands_up: bandsUp,
+      override_by_admin: isAdmin && !!override_reason,
+      override_reason: override_reason || null,
+    }
+    let created: any = null
+    let insErr: any = null
+    {
+      const r = await supabaseAdmin.from('squad_move_requests').insert(extraRow).select().single()
+      created = r.data; insErr = r.error
+      if (insErr && isMissingColumn(insErr)) {
+        const r2 = await supabaseAdmin.from('squad_move_requests').insert(baseRow).select().single()
+        created = r2.data; insErr = r2.error
+      }
+    }
     if (insErr) {
       if (isMissingTable(insErr)) {
         return NextResponse.json({ error: 'Run migration 068_squad_membership_moves.sql first.', migrationRequired: true }, { status: 500 })
@@ -168,7 +229,7 @@ export async function POST(request: NextRequest) {
       const targetName = squadName(to_age_group as any, to_gender as any)
       const payload = {
         title: 'Squad move request',
-        message: `${profile.role === 'asst_coach' ? 'An assistant coach' : 'A coach'} wants to move ${playerProfile?.name || 'a player'} into ${targetName}. Review to accept or reject.`,
+        message: `${profile.role === 'asst_coach' ? 'An assistant coach' : isAdmin ? 'An admin (override)' : 'A coach'} wants to move ${playerProfile?.name || 'a player'} into ${targetName}${isMinorMove ? ' — this is a minor moving up, so confirm guardian approval before accepting' : ''}. Review to accept or reject.`,
         type: 'info' as const,
         action_url: '/squads',
         reference_id: created.id,

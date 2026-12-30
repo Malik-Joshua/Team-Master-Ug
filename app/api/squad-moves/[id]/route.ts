@@ -28,7 +28,8 @@ export async function PATCH(request: NextRequest, { params }: { params: { id: st
     const { data: profile } = await supabase.from('user_profiles').select('role').eq('user_id', authUser.id).single()
     if (!profile) return NextResponse.json({ error: 'Profile not found' }, { status: 403 })
 
-    const { action } = await request.json()
+    const body = await request.json()
+    const { action } = body
     if (!['accept', 'reject', 'cancel'].includes(action)) {
       return NextResponse.json({ error: 'action must be accept, reject or cancel' }, { status: 400 })
     }
@@ -62,6 +63,18 @@ export async function PATCH(request: NextRequest, { params }: { params: { id: st
 
     const newStatus = action === 'accept' ? 'accepted' : action === 'reject' ? 'rejected' : 'cancelled'
 
+    // Guardian sign-off: accepting a MINOR's move up requires the accepting
+    // coach to attest that written guardian approval is on file.
+    let guardianFields: any = null
+    if (action === 'accept' && req.is_minor_move) {
+      const guardian_approved = body.guardian_approved === true
+      const guardian_note = typeof body.guardian_note === 'string' ? body.guardian_note.trim().slice(0, 500) : ''
+      if (!guardian_approved) {
+        return NextResponse.json({ error: 'This is a minor moving up an age group. Confirm that written guardian approval is on file before accepting.', guardianRequired: true }, { status: 400 })
+      }
+      guardianFields = { guardian_approved: true, guardian_note: guardian_note || null }
+    }
+
     // On accept, move the player into the target squad.
     if (action === 'accept') {
       const { error: upErr } = await supabaseAdmin
@@ -71,11 +84,19 @@ export async function PATCH(request: NextRequest, { params }: { params: { id: st
       if (upErr) throw upErr
     }
 
-    const { error: statusErr } = await supabaseAdmin
-      .from('squad_move_requests')
-      .update({ status: newStatus, decided_by: authUser.id, decided_at: new Date().toISOString() })
-      .eq('id', params.id)
-      .eq('status', 'pending') // guard against a concurrent decision
+    const statusUpdate: any = { status: newStatus, decided_by: authUser.id, decided_at: new Date().toISOString(), ...(guardianFields || {}) }
+    let statusErr: any = null
+    {
+      const r = await supabaseAdmin.from('squad_move_requests').update(statusUpdate).eq('id', params.id).eq('status', 'pending')
+      statusErr = r.error
+      // If the guardian columns aren't there yet (migration 076 not run), still
+      // record the decision without them.
+      if (statusErr && guardianFields && (statusErr.code === '42703' || statusErr.code === 'PGRST204' || /column .* does not exist|could not find the .* column/i.test(statusErr.message || ''))) {
+        const { guardian_approved, guardian_note, ...core } = statusUpdate
+        const r2 = await supabaseAdmin.from('squad_move_requests').update(core).eq('id', params.id).eq('status', 'pending')
+        statusErr = r2.error
+      }
+    }
     if (statusErr) throw statusErr
 
     // Notify the requester of the outcome (not when they cancelled it themselves).

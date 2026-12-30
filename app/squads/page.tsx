@@ -6,10 +6,11 @@ import { createClient } from '@/lib/supabase/client'
 import RefreshButton from '@/components/RefreshButton'
 import { Users, X, Plus, ShieldCheck, ArrowRightLeft } from 'lucide-react'
 import { SQUAD_DEFS } from '@/lib/squads'
+import { ALL_AGE_GROUPS } from '@/lib/ageGroups'
 
 interface Assignment { id: string; coach_user_id: string; coach_name: string; age_group: string; gender: string }
 interface Coach { user_id: string; name: string; role: string }
-interface MoveReq { id: string; player_name: string; from_squad: string | null; to_squad: string | null; status: string; note: string | null; requested_by_name: string; created_at: string }
+interface MoveReq { id: string; player_name: string; from_squad: string | null; to_squad: string | null; status: string; note: string | null; requested_by_name: string; created_at: string; is_minor_move?: boolean; bands_up?: number; override_by_admin?: boolean; override_reason?: string | null; guardian_approved?: boolean; guardian_note?: string | null }
 interface SquadRef { id?: string; age_group: string; gender: string; name: string | null }
 interface Player {
   id: string
@@ -67,8 +68,12 @@ export default function SquadsPage() {
   const [error, setError] = useState<string | null>(null)
   // Move request (coach only) — the player being moved + target + note.
   const [moveFor, setMoveFor] = useState<Player | null>(null)
+  const [guardianFor, setGuardianFor] = useState<any | null>(null)
+  const [guardianOk, setGuardianOk] = useState(false)
+  const [guardianNote, setGuardianNote] = useState('')
   const [moveTarget, setMoveTarget] = useState<string>('')
   const [moveNote, setMoveNote] = useState<string>('')
+  const [moveOverride, setMoveOverride] = useState<string>('')
   const [moveBusy, setMoveBusy] = useState(false)
   const [moveMsg, setMoveMsg] = useState<{ ok: boolean; text: string } | null>(null)
 
@@ -114,16 +119,17 @@ export default function SquadsPage() {
     setLoading(false)
   }, [])
 
-  const decide = async (id: string, action: 'accept' | 'reject' | 'cancel') => {
+  const decide = async (id: string, action: 'accept' | 'reject' | 'cancel', extra?: Record<string, any>) => {
     setBusy(id); setError(null)
     try {
       const res = await fetch(`/api/squad-moves/${id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action }),
+        body: JSON.stringify({ action, ...(extra || {}) }),
       })
       const data = await res.json()
       if (!res.ok) throw new Error(data.error || 'Failed to update request')
+      setGuardianFor(null); setGuardianOk(false); setGuardianNote('')
       await load()
     } catch (e: any) { setError(e.message) } finally { setBusy(null) }
   }
@@ -146,12 +152,12 @@ export default function SquadsPage() {
       const res = await fetch('/api/squad-moves', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ player_user_id: moveFor.user_id || moveFor.id, to_age_group, to_gender, note: moveNote || undefined }),
+        body: JSON.stringify({ player_user_id: moveFor.user_id || moveFor.id, to_age_group, to_gender, note: moveNote || undefined, override_reason: moveOverride || undefined }),
       })
       const data = await res.json()
       if (!res.ok) throw new Error(data.error || 'Failed to request move')
       setMoveMsg({ ok: true, text: 'Move requested — the receiving squad’s coach will accept or reject it.' })
-      setMoveTarget(''); setMoveNote('')
+      setMoveTarget(''); setMoveNote(''); setMoveOverride('')
       await load()
     } catch (e: any) {
       setMoveMsg({ ok: false, text: e.message })
@@ -160,7 +166,16 @@ export default function SquadsPage() {
     }
   }
 
-  const openMove = (p: Player) => { setMoveFor(p); setMoveTarget(''); setMoveNote(''); setMoveMsg(null) }
+  const openMove = (p: Player) => { setMoveFor(p); setMoveTarget(''); setMoveNote(''); setMoveOverride(''); setMoveMsg(null) }
+
+  // How many age groups up the selected target is from the player's current
+  // squad — drives the one-group cap note and the admin override field.
+  const moveBandsUp = (() => {
+    if (!moveFor || !moveTarget) return 0
+    const fromIdx = moveFor.squad_age_group ? ALL_AGE_GROUPS.indexOf(moveFor.squad_age_group as any) : -1
+    const toIdx = ALL_AGE_GROUPS.indexOf(moveTarget.split(':')[0] as any)
+    return fromIdx >= 0 ? Math.max(0, toIdx - fromIdx) : 0
+  })()
 
   useEffect(() => { load() }, [load])
 
@@ -310,12 +325,12 @@ export default function SquadsPage() {
                           <p className="text-sm font-bold text-tm-text-1">{p.games_played || 0}</p>
                         </div>
                       </div>
-                      {isCoach && (
+                      {(isCoach || isManager) && (
                         <button
                           onClick={() => openMove(p)}
                           className="mt-3 w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 border border-tm-border rounded-[6px] text-sm font-semibold text-tm-text-1 hover:bg-tm-secondary/10 hover:text-tm-secondary transition-colors"
                         >
-                          <ArrowRightLeft className="w-4 h-4" /> Request move
+                          <ArrowRightLeft className="w-4 h-4" /> {isCoach ? 'Request move' : 'Override move up'}
                         </button>
                       )}
                     </div>
@@ -345,11 +360,17 @@ export default function SquadsPage() {
                       <span className="text-tm-secondary font-semibold">→ {r.to_squad}</span>
                     </p>
                     <p className="text-xs text-tm-text-3">Requested by {r.requested_by_name}{r.note ? ` · “${r.note}”` : ''}</p>
+                    {(r.is_minor_move || r.override_by_admin) && (
+                      <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
+                        {r.is_minor_move && <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-warning/10 text-warning">Minor · guardian sign-off needed</span>}
+                        {r.override_by_admin && <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-tm-secondary/10 text-tm-secondary" title={r.override_reason || undefined}>Admin override{r.bands_up ? ` · ${r.bands_up} age groups up` : ''}</span>}
+                      </div>
+                    )}
                   </div>
                   {isCoach ? (
                     <div className="flex items-center gap-2 flex-shrink-0">
                       <button
-                        onClick={() => decide(r.id, 'accept')}
+                        onClick={() => (r.is_minor_move ? (setGuardianFor(r), setGuardianOk(false), setGuardianNote('')) : decide(r.id, 'accept'))}
                         disabled={busy === r.id}
                         className="px-3 py-1.5 bg-success text-white rounded-[6px] text-sm font-semibold hover:opacity-90 transition-colors disabled:opacity-50"
                       >Accept</button>
@@ -498,15 +519,30 @@ export default function SquadsPage() {
                   value={moveNote}
                   onChange={(e) => setMoveNote(e.target.value)}
                   placeholder="Optional note for the receiving coach"
-                  className="tm-input w-full text-sm mb-4"
+                  className="tm-input w-full text-sm mb-3"
                 />
+                {/* One-group-up cap. Coaches are blocked; admins may override with a reason. */}
+                {moveBandsUp > 1 && isCoach && (
+                  <div className="mb-3 text-xs rounded-[6px] px-3 py-2 bg-warning/10 text-warning">
+                    That’s {moveBandsUp} age groups up. A player can only be moved one age group up — ask an admin to override if it’s genuinely needed.
+                  </div>
+                )}
+                {moveBandsUp > 1 && isManager && (
+                  <div className="mb-3">
+                    <label className="block text-xs font-semibold text-tm-text-3 uppercase mb-1">Override reason (required for a jump of {moveBandsUp} age groups)</label>
+                    <input value={moveOverride} onChange={(e) => setMoveOverride(e.target.value)} placeholder="Why this player should play more than one group up" className="tm-input w-full text-sm" />
+                  </div>
+                )}
+                {isManager && moveBandsUp <= 1 && moveTarget && (
+                  <div className="mb-3 text-xs rounded-[6px] px-3 py-2 bg-tm-surface-hover text-tm-text-3">An admin override is only for a jump of more than one age group. For an ordinary move, the squad’s coach requests it.</div>
+                )}
                 <div className="flex justify-end gap-2">
                   <button onClick={() => setMoveFor(null)} className="px-4 py-2 border border-tm-border rounded-[6px] text-sm font-semibold text-tm-text-1 hover:bg-tm-surface-hover transition-colors">Cancel</button>
                   <button
                     onClick={submitMove}
-                    disabled={!moveTarget || moveBusy}
+                    disabled={!moveTarget || moveBusy || (isCoach && moveBandsUp > 1) || (isManager && (moveBandsUp <= 1 || !moveOverride.trim()))}
                     className="px-4 py-2 bg-tm-secondary text-tm-on-secondary rounded-[6px] text-sm font-semibold hover:opacity-90 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                  >{moveBusy ? 'Requesting…' : 'Request move'}</button>
+                  >{moveBusy ? 'Requesting…' : isManager ? 'Override & request' : 'Request move'}</button>
                 </div>
               </>
             )}
@@ -515,6 +551,39 @@ export default function SquadsPage() {
                 <button onClick={() => setMoveFor(null)} className="px-4 py-2 bg-tm-secondary text-tm-on-secondary rounded-[6px] text-sm font-semibold hover:opacity-90 transition-colors">Done</button>
               </div>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* Guardian sign-off before accepting a MINOR's move up an age group. */}
+      {guardianFor && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50" onClick={() => setGuardianFor(null)}>
+          <div className="bg-tm-surface rounded-card border border-tm-border shadow-soft w-full max-w-md" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between p-5 border-b border-tm-border">
+              <h3 className="font-bold text-tm-text-1">Guardian sign-off</h3>
+              <button onClick={() => setGuardianFor(null)} className="p-1.5 rounded-lg text-tm-text-3 hover:bg-tm-surface-hover hover:text-tm-text-1"><X className="w-4 h-4" /></button>
+            </div>
+            <div className="p-5 space-y-4">
+              <p className="text-sm text-tm-text-2">
+                <span className="font-semibold text-tm-text-1">{guardianFor.player_name}</span> is a minor moving up to <span className="font-semibold text-tm-secondary">{guardianFor.to_squad}</span>. Club rules require written guardian approval on file before a minor plays up an age group.
+              </p>
+              <label className="flex items-start gap-2 text-sm text-tm-text-1 cursor-pointer">
+                <input type="checkbox" checked={guardianOk} onChange={(e) => setGuardianOk(e.target.checked)} className="mt-0.5" />
+                <span>I confirm written guardian approval for this move is on file.</span>
+              </label>
+              <div>
+                <label className="block text-xs font-semibold text-tm-text-3 uppercase mb-1">Reference / note (optional)</label>
+                <input value={guardianNote} onChange={(e) => setGuardianNote(e.target.value)} placeholder="e.g. signed form 12 Jan, held by team manager" className="tm-input w-full text-sm" />
+              </div>
+              <div className="flex justify-end gap-2 pt-1">
+                <button onClick={() => setGuardianFor(null)} className="px-4 py-2 border border-tm-border rounded-[6px] text-sm font-semibold text-tm-text-1 hover:bg-tm-surface-hover transition-colors">Cancel</button>
+                <button
+                  disabled={!guardianOk || busy === guardianFor.id}
+                  onClick={() => decide(guardianFor.id, 'accept', { guardian_approved: true, guardian_note: guardianNote || undefined })}
+                  className="px-4 py-2 bg-success text-white rounded-[6px] text-sm font-semibold hover:opacity-90 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                >{busy === guardianFor.id ? 'Accepting…' : 'Confirm & accept'}</button>
+              </div>
+            </div>
           </div>
         </div>
       )}

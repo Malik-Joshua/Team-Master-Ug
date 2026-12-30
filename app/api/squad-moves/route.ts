@@ -90,6 +90,7 @@ export async function GET(request: NextRequest) {
       override_reason: r.override_reason || null,
       guardian_approved: !!r.guardian_approved,
       guardian_note: r.guardian_note || null,
+      has_signed_form: !!r.guardian_document_id,
     })
 
     if (MANAGER_ROLES.includes(profile.role)) {

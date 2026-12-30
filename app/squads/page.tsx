@@ -1,16 +1,16 @@
 'use client'
 
-import { useEffect, useState, useCallback } from 'react'
+import { useEffect, useState, useCallback, useRef } from 'react'
 import Layout from '@/components/Layout'
 import { createClient } from '@/lib/supabase/client'
 import RefreshButton from '@/components/RefreshButton'
-import { Users, X, Plus, ShieldCheck, ArrowRightLeft } from 'lucide-react'
+import { Users, X, Plus, ShieldCheck, ArrowRightLeft, FileText, Upload } from 'lucide-react'
 import { SQUAD_DEFS } from '@/lib/squads'
 import { ALL_AGE_GROUPS } from '@/lib/ageGroups'
 
 interface Assignment { id: string; coach_user_id: string; coach_name: string; age_group: string; gender: string }
 interface Coach { user_id: string; name: string; role: string }
-interface MoveReq { id: string; player_name: string; from_squad: string | null; to_squad: string | null; status: string; note: string | null; requested_by_name: string; created_at: string; is_minor_move?: boolean; bands_up?: number; override_by_admin?: boolean; override_reason?: string | null; guardian_approved?: boolean; guardian_note?: string | null }
+interface MoveReq { id: string; player_user_id?: string; player_name: string; from_squad: string | null; to_squad: string | null; status: string; note: string | null; requested_by_name: string; created_at: string; is_minor_move?: boolean; bands_up?: number; override_by_admin?: boolean; override_reason?: string | null; guardian_approved?: boolean; guardian_note?: string | null; has_signed_form?: boolean }
 interface SquadRef { id?: string; age_group: string; gender: string; name: string | null }
 interface Player {
   id: string
@@ -87,6 +87,12 @@ export default function SquadsPage() {
   const [guardianFor, setGuardianFor] = useState<any | null>(null)
   const [guardianOk, setGuardianOk] = useState(false)
   const [guardianNote, setGuardianNote] = useState('')
+  // Guardian consent form: admin override + signed-form upload.
+  const [overrideFor, setOverrideFor] = useState<MoveReq | null>(null)
+  const [overrideReason, setOverrideReason] = useState('')
+  const [consentBusy, setConsentBusy] = useState<string | null>(null)
+  const uploadTargetId = useRef<string | null>(null)
+  const signedFormInput = useRef<HTMLInputElement | null>(null)
   const [moveTarget, setMoveTarget] = useState<string>('')
   const [moveNote, setMoveNote] = useState<string>('')
   const [moveOverride, setMoveOverride] = useState<string>('')
@@ -148,6 +154,30 @@ export default function SquadsPage() {
       setGuardianFor(null); setGuardianOk(false); setGuardianNote('')
       await load()
     } catch (e: any) { setError(e.message) } finally { setBusy(null) }
+  }
+
+  // Generate the pre-filled guardian consent form (opens the PDF to print/send).
+  const generateConsentForm = (id: string) => {
+    window.open(`/api/squad-moves/${id}/consent-form`, '_blank')
+  }
+
+  // Managers pick the signed form file; uploadSignedForm then files + links it.
+  const pickSignedForm = (id: string) => {
+    uploadTargetId.current = id
+    signedFormInput.current?.click()
+  }
+  const uploadSignedForm = async (file: File) => {
+    const id = uploadTargetId.current
+    if (!id) return
+    setConsentBusy(id); setError(null)
+    try {
+      const fd = new FormData()
+      fd.append('file', file)
+      const res = await fetch(`/api/squad-moves/${id}/consent-form`, { method: 'POST', body: fd })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || 'Upload failed')
+      await load()
+    } catch (e: any) { setError(e.message) } finally { setConsentBusy(null); uploadTargetId.current = null }
   }
 
   const dismiss = async (id: string) => {
@@ -405,8 +435,24 @@ export default function SquadsPage() {
                     <p className="text-xs text-tm-text-3">Requested by {r.requested_by_name}{r.note ? ` · “${r.note}”` : ''}</p>
                     {(r.is_minor_move || r.override_by_admin) && (
                       <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
-                        {r.is_minor_move && <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-warning/10 text-warning">Minor · guardian sign-off needed</span>}
+                        {r.is_minor_move && <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-warning/10 text-warning">Minor · guardian consent needed</span>}
+                        {r.is_minor_move && (r.has_signed_form
+                          ? <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-success/10 text-success">✓ Signed form on file</span>
+                          : <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#E05757]/10 text-[#E05757]">Awaiting signed form</span>)}
                         {r.override_by_admin && <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-tm-secondary/10 text-tm-secondary" title={r.override_reason || undefined}>Admin override{r.bands_up ? ` · ${r.bands_up} age groups up` : ''}</span>}
+                      </div>
+                    )}
+                    {/* Consent-form actions for a minor's move up. */}
+                    {r.is_minor_move && (
+                      <div className="flex flex-wrap items-center gap-2 mt-2">
+                        <button onClick={() => generateConsentForm(r.id)} className="inline-flex items-center gap-1 text-[11px] font-semibold text-tm-secondary hover:underline">
+                          <FileText className="w-3 h-3" /> Generate form
+                        </button>
+                        {isManager && (
+                          <button onClick={() => pickSignedForm(r.id)} disabled={consentBusy === r.id} className="inline-flex items-center gap-1 text-[11px] font-semibold text-tm-text-2 hover:underline disabled:opacity-50">
+                            <Upload className="w-3 h-3" /> {consentBusy === r.id ? 'Uploading…' : (r.has_signed_form ? 'Replace signed form' : 'Upload signed form')}
+                          </button>
+                        )}
                       </div>
                     )}
                   </div>
@@ -423,6 +469,12 @@ export default function SquadsPage() {
                         className="px-3 py-1.5 border border-tm-border text-tm-text-1 rounded-[6px] text-sm font-semibold hover:bg-[#E05757]/10 hover:text-[#E05757] transition-colors disabled:opacity-50"
                       >Reject</button>
                     </div>
+                  ) : isManager && r.is_minor_move ? (
+                    <button
+                      onClick={() => { setOverrideFor(r); setOverrideReason('') }}
+                      disabled={busy === r.id}
+                      className="px-3 py-1.5 border border-tm-secondary/40 text-tm-secondary rounded-[6px] text-sm font-semibold hover:bg-tm-secondary/10 transition-colors disabled:opacity-50 flex-shrink-0"
+                    >Override &amp; accept</button>
                   ) : (
                     <span className="px-2 py-0.5 rounded-full text-xs font-semibold bg-warning/10 text-warning flex-shrink-0">Pending</span>
                   )}
@@ -608,23 +660,69 @@ export default function SquadsPage() {
             </div>
             <div className="p-5 space-y-4">
               <p className="text-sm text-tm-text-2">
-                <span className="font-semibold text-tm-text-1">{guardianFor.player_name}</span> is a minor moving up to <span className="font-semibold text-tm-secondary">{guardianFor.to_squad}</span>. Club rules require written guardian approval on file before a minor plays up an age group.
+                <span className="font-semibold text-tm-text-1">{guardianFor.player_name}</span> is a minor moving up to <span className="font-semibold text-tm-secondary">{guardianFor.to_squad}</span>. A <span className="font-semibold">signed guardian consent form</span> must be on file before a minor plays up an age group.
               </p>
+              {guardianFor.has_signed_form ? (
+                <div className="text-xs rounded-[6px] px-3 py-2 bg-success/10 text-success font-semibold">✓ A signed guardian consent form is attached to this request.</div>
+              ) : (
+                <div className="text-xs rounded-[6px] px-3 py-2 bg-[#E05757]/10 text-[#E05757]">
+                  No signed form is attached yet. Ask the Data Admin to generate the form, have the guardian sign it, and upload it before you can accept.
+                  <button onClick={() => generateConsentForm(guardianFor.id)} className="ml-1 underline font-semibold">Generate form</button>
+                </div>
+              )}
               <label className="flex items-start gap-2 text-sm text-tm-text-1 cursor-pointer">
-                <input type="checkbox" checked={guardianOk} onChange={(e) => setGuardianOk(e.target.checked)} className="mt-0.5" />
-                <span>I confirm written guardian approval for this move is on file.</span>
+                <input type="checkbox" checked={guardianOk} onChange={(e) => setGuardianOk(e.target.checked)} className="mt-0.5" disabled={!guardianFor.has_signed_form} />
+                <span>I confirm the signed guardian consent form is on file for this move.</span>
               </label>
               <div>
                 <label className="block text-xs font-semibold text-tm-text-3 uppercase mb-1">Reference / note (optional)</label>
-                <input value={guardianNote} onChange={(e) => setGuardianNote(e.target.value)} placeholder="e.g. signed form 12 Jan, held by team manager" className="tm-input w-full text-sm" />
+                <input value={guardianNote} onChange={(e) => setGuardianNote(e.target.value)} placeholder="e.g. signed 12 Jan, uploaded by team manager" className="tm-input w-full text-sm" />
               </div>
               <div className="flex justify-end gap-2 pt-1">
                 <button onClick={() => setGuardianFor(null)} className="px-4 py-2 border border-tm-border rounded-[6px] text-sm font-semibold text-tm-text-1 hover:bg-tm-surface-hover transition-colors">Cancel</button>
                 <button
-                  disabled={!guardianOk || busy === guardianFor.id}
+                  disabled={!guardianOk || !guardianFor.has_signed_form || busy === guardianFor.id}
                   onClick={() => decide(guardianFor.id, 'accept', { guardian_approved: true, guardian_note: guardianNote || undefined })}
                   className="px-4 py-2 bg-success text-white rounded-[6px] text-sm font-semibold hover:opacity-90 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                 >{busy === guardianFor.id ? 'Accepting…' : 'Confirm & accept'}</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Hidden input for uploading a signed consent form (managers). */}
+      <input
+        ref={signedFormInput}
+        type="file"
+        accept="application/pdf,image/*"
+        className="hidden"
+        onChange={(e) => { const f = e.target.files?.[0]; if (f) uploadSignedForm(f); e.target.value = '' }}
+      />
+
+      {/* Admin override — accept a minor's move up without a signed form, with a reason. */}
+      {overrideFor && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50" onClick={() => setOverrideFor(null)}>
+          <div className="bg-tm-surface rounded-card border border-tm-border shadow-soft w-full max-w-md" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between p-5 border-b border-tm-border">
+              <h3 className="font-bold text-tm-text-1">Override &amp; accept</h3>
+              <button onClick={() => setOverrideFor(null)} className="p-1.5 rounded-lg text-tm-text-3 hover:bg-tm-surface-hover hover:text-tm-text-1"><X className="w-4 h-4" /></button>
+            </div>
+            <div className="p-5 space-y-4">
+              <p className="text-sm text-tm-text-2">
+                You are accepting <span className="font-semibold text-tm-text-1">{overrideFor.player_name}</span>&rsquo;s move up to <span className="font-semibold text-tm-secondary">{overrideFor.to_squad}</span> {overrideFor.has_signed_form ? 'as an admin.' : 'without a signed guardian consent form on file.'} This override is recorded against your name.
+              </p>
+              <div>
+                <label className="block text-xs font-semibold text-tm-text-3 uppercase mb-1">Reason for override</label>
+                <input value={overrideReason} onChange={(e) => setOverrideReason(e.target.value)} placeholder="e.g. verbal guardian approval confirmed, form to follow" className="tm-input w-full text-sm" />
+              </div>
+              <div className="flex justify-end gap-2 pt-1">
+                <button onClick={() => setOverrideFor(null)} className="px-4 py-2 border border-tm-border rounded-[6px] text-sm font-semibold text-tm-text-1 hover:bg-tm-surface-hover transition-colors">Cancel</button>
+                <button
+                  disabled={!overrideReason.trim() || busy === overrideFor.id}
+                  onClick={() => { const id = overrideFor.id; decide(id, 'accept', { guardian_override_reason: overrideReason.trim() }).then(() => setOverrideFor(null)) }}
+                  className="px-4 py-2 bg-tm-secondary text-white rounded-[6px] text-sm font-semibold hover:opacity-90 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                >{busy === overrideFor.id ? 'Accepting…' : 'Override & accept'}</button>
               </div>
             </div>
           </div>

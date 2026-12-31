@@ -4554,7 +4554,30 @@ export default function FixturesPage() {
                 )}
 
                 {showSavedTeam && (
-                  <div className="p-6">
+                  <div className="p-6 space-y-4">
+                    {/* Availability roll-up — fills in as players respond to the
+                        selection email. */}
+                    {(() => {
+                      const total = existingSelection.length
+                      const available = existingSelection.filter((s: any) => s.availability_status === 'available').length
+                      const unavailable = existingSelection.filter((s: any) => s.availability_status === 'unavailable').length
+                      const awaiting = total - available - unavailable
+                      const pct = total > 0 ? Math.round((available / total) * 100) : 0
+                      return (
+                        <div className="rounded-lg border border-tm-border bg-tm-surface-hover/40 px-4 py-3">
+                          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                            <span className="text-sm font-semibold text-tm-text-1">Availability</span>
+                            <span className="px-2 py-0.5 text-xs font-semibold rounded-full bg-success/15 text-success">✓ {available} available</span>
+                            <span className="px-2 py-0.5 text-xs font-semibold rounded-full bg-[#E05757]/15 text-[#E05757]">✗ {unavailable} unavailable</span>
+                            <span className="px-2 py-0.5 text-xs font-semibold rounded-full bg-tm-surface-hover text-tm-text-3">• {awaiting} awaiting reply</span>
+                            <span className="ml-auto text-xs text-tm-text-3">{available}/{total} confirmed</span>
+                          </div>
+                          <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-tm-surface-hover">
+                            <div className="h-full rounded-full bg-success transition-all" style={{ width: `${pct}%` }} />
+                          </div>
+                        </div>
+                      )
+                    })()}
                     <TeamPitchView
                       starting={existingSelection.filter((s: any) => s.is_starting && !s.is_substitute)}
                       substitutes={existingSelection.filter((s: any) => s.is_substitute)}

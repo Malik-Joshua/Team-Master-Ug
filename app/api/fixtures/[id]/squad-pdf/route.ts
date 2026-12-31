@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { createClient as createServiceClient } from '@supabase/supabase-js'
 import { jsPDF } from 'jspdf'
+import { loadClubBranding, drawBrandedHeader, sectionBar, drawBrandedFooter } from '@/lib/pdfBrand'
 
 export const dynamic = 'force-dynamic'
 
@@ -92,56 +93,11 @@ export async function GET(
       s.player_name = playersMap.get(s.player_id) || 'Unknown Player'
     })
 
-    // Club branding — name + colours + badge (most recent row wins)
-    let clubName = 'Team Master'
-    let primaryColor = '#1A5276'
-    let badgeUrl: string | null = null
-    try {
-      const { data: club } = await supabaseAdmin
-        .from('club_settings')
-        .select('club_nickname, primary_color, badge_url')
-        .order('updated_at', { ascending: false, nullsFirst: false })
-        .order('created_at', { ascending: false })
-        .limit(1)
-        .maybeSingle()
-      if (club?.club_nickname) clubName = club.club_nickname
-      if (club?.primary_color) primaryColor = club.primary_color
-      if (club?.badge_url) badgeUrl = club.badge_url
-    } catch { /* keep defaults */ }
-
-    // Fetch the club badge and turn it into a data URL jsPDF can embed. Best
-    // effort — if the badge can't be loaded we simply render the header without
-    // it rather than failing the whole download.
-    let badgeDataUrl: string | null = null
-    let badgeFormat: 'PNG' | 'JPEG' | null = null
-    if (badgeUrl) {
-      try {
-        const imgRes = await fetch(badgeUrl)
-        if (imgRes.ok) {
-          const contentType = imgRes.headers.get('content-type') || ''
-          const buf = Buffer.from(await imgRes.arrayBuffer())
-          // jsPDF's addImage handles PNG and JPEG; skip anything else (e.g. svg).
-          if (contentType.includes('png') || badgeUrl.toLowerCase().endsWith('.png')) {
-            badgeFormat = 'PNG'
-          } else if (contentType.includes('jpeg') || contentType.includes('jpg') || /\.jpe?g$/i.test(badgeUrl)) {
-            badgeFormat = 'JPEG'
-          }
-          if (badgeFormat && buf.length > 0) {
-            badgeDataUrl = `data:image/${badgeFormat.toLowerCase()};base64,${buf.toString('base64')}`
-          }
-        }
-      } catch { /* render without the badge */ }
-    }
-
-    // Convert hex → RGB for jsPDF
-    const hexToRgb = (hex: string): [number, number, number] => {
-      const clean = hex.replace('#', '')
-      const full = clean.length === 3 ? clean.split('').map((c) => c + c).join('') : clean
-      const n = parseInt(full, 16)
-      if (isNaN(n)) return [26, 82, 118]
-      return [(n >> 16) & 255, (n >> 8) & 255, n & 255]
-    }
-    const [pr, pg, pb] = hexToRgb(primaryColor)
+    // Club branding — shared TeamMaster PDF system (dark band + gold accent +
+    // logo, falling back gracefully when the club colour is near-white).
+    const brand = await loadClubBranding(supabaseAdmin)
+    const clubName = brand.clubName
+    const [pr, pg, pb] = brand.band
 
     // Order each group the way a rugby team sheet reads: by shirt number, which
     // encodes the position (1-7/1-15 starters, 8-12/16-23 bench). When a shirt
@@ -199,40 +155,16 @@ export async function GET(
     }
     const tournament = (match.tournament_type || 'Match').replace(/_/g, ' ')
 
-    // Header band (club colour)
-    doc.setFillColor(pr, pg, pb)
-    doc.rect(0, 0, pageWidth, 40, 'F')
-
-    // Club badge (left) — on a white rounded backdrop so transparent or
-    // dark-on-dark logos stay visible against the coloured band. Text shifts
-    // right to make room; without a badge the layout is unchanged.
-    let textX = margin
-    if (badgeDataUrl && badgeFormat) {
-      const size = 22
-      const bx = margin
-      const by = (40 - size) / 2 // vertically centre within the 40-tall band
-      try {
-        doc.setFillColor(255, 255, 255)
-        doc.roundedRect(bx - 2, by - 2, size + 4, size + 4, 3, 3, 'F')
-        doc.addImage(badgeDataUrl, badgeFormat, bx, by, size, size)
-        textX = bx + size + 8
-      } catch { /* if the image fails to embed, fall back to text-only header */ }
-    }
-
-    doc.setTextColor(255, 255, 255)
+    // Branded header band (shared TeamMaster PDF system).
+    drawBrandedHeader(doc, brand, { margin, pill: 'Match Day Squad List' })
+    // Tournament tag (right aligned, on the band)
+    doc.setFontSize(10)
     doc.setFont('helvetica', 'bold')
-    doc.setFontSize(22)
-    doc.text(clubName, textX, 20)
-    doc.setFont('helvetica', 'normal')
-    doc.setFontSize(12)
-    doc.text('Match Day Squad List', textX, 30)
-    // Tournament tag (right aligned)
-    doc.setFontSize(11)
-    doc.setFont('helvetica', 'bold')
+    doc.setTextColor(brand.bandText[0], brand.bandText[1], brand.bandText[2])
     const tag = tournament.toUpperCase()
     doc.text(tag, pageWidth - margin - doc.getTextWidth(tag), 20)
 
-    y = 52
+    y = 56
 
     // Fixture line
     doc.setTextColor(20, 20, 20)
@@ -254,8 +186,8 @@ export async function GET(
     doc.text(`Squad size:  ${selections.length} players  (${starting.length} starting, ${substitutes.length} substitutes)`, margin, y)
     y += 8
 
-    // Divider
-    doc.setDrawColor(pr, pg, pb)
+    // Divider (gold accent)
+    doc.setDrawColor(brand.accent[0], brand.accent[1], brand.accent[2])
     doc.setLineWidth(0.6)
     doc.line(margin, y, pageWidth - margin, y)
     y += 10
@@ -274,12 +206,7 @@ export async function GET(
 
     const sectionHeader = (title: string, count: number) => {
       checkBreak(14)
-      doc.setFillColor(pr, pg, pb)
-      doc.rect(margin, y - 5, pageWidth - margin * 2, 9, 'F')
-      doc.setTextColor(255, 255, 255)
-      doc.setFont('helvetica', 'bold')
-      doc.setFontSize(12)
-      doc.text(`${title}  (${count})`, margin + 3, y + 1.5)
+      sectionBar(doc, brand, `${title}  (${count})`, margin, y, pageWidth - margin * 2)
       y += 12
       // Column captions
       doc.setTextColor(120, 120, 120)
@@ -348,7 +275,7 @@ export async function GET(
     if (match.notes) {
       y += 8
       checkBreak(20)
-      doc.setFont('helvetica', 'bold'); doc.setTextColor(pr, pg, pb); doc.setFontSize(11)
+      doc.setFont('helvetica', 'bold'); doc.setTextColor(brand.accent[0], brand.accent[1], brand.accent[2]); doc.setFontSize(11)
       doc.text('Match Day Notes', margin, y); y += 6
       doc.setFont('helvetica', 'normal'); doc.setTextColor(70, 70, 70); doc.setFontSize(10)
       const wrapped = doc.splitTextToSize(match.notes, pageWidth - margin * 2)
@@ -361,17 +288,12 @@ export async function GET(
     doc.setFont('helvetica', 'italic'); doc.setTextColor(130, 130, 130); doc.setFontSize(9)
     doc.text('(C) Captain    (VC) Vice / Assistant Captain', margin, y)
 
-    // Footer on every page
+    // Footer on every page (shared branded footer)
     const pageCount = (doc as any).internal.getNumberOfPages()
+    const genDate = new Date().toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' })
     for (let i = 1; i <= pageCount; i++) {
       doc.setPage(i)
-      doc.setDrawColor(220, 220, 220); doc.setLineWidth(0.3)
-      doc.line(margin, pageHeight - 14, pageWidth - margin, pageHeight - 14)
-      doc.setFont('helvetica', 'normal'); doc.setTextColor(150, 150, 150); doc.setFontSize(8)
-      const footer = `${clubName} — Generated ${new Date().toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' })}`
-      doc.text(footer, margin, pageHeight - 9)
-      const pageLabel = `Page ${i} of ${pageCount}`
-      doc.text(pageLabel, pageWidth - margin - doc.getTextWidth(pageLabel), pageHeight - 9)
+      drawBrandedFooter(doc, brand, `${clubName} — Generated ${genDate}`, `Page ${i} of ${pageCount}`)
     }
 
     const safeOpponent = String(match.opponent || 'opponent').replace(/[^a-z0-9]+/gi, '-').toLowerCase()

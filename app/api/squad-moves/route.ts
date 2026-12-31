@@ -150,7 +150,13 @@ export async function POST(request: NextRequest) {
     const { data: playerRow } = await supabaseAdmin.from('players').select('date_of_birth').eq('user_id', player_user_id).maybeSingle()
     const age = ageFromDob(playerRow?.date_of_birth)
     const isMinor = age != null ? age < 18 : current.ageGroup !== 'Senior'
-    const isMinorMove = isMinor && bandsUp >= 1
+    // U19 <-> Senior moves are exempt from guardian consent: U19 is the top
+    // youth band and the step to Senior is treated as a senior-pathway move, not
+    // a young minor playing up with adults. (The one-group cap still applies.)
+    const u19SeniorMove =
+      (current.ageGroup === 'U19' && to_age_group === 'Senior') ||
+      (current.ageGroup === 'Senior' && to_age_group === 'U19')
+    const isMinorMove = isMinor && bandsUp >= 1 && !u19SeniorMove
     const override_reason = typeof body.override_reason === 'string' ? body.override_reason.trim().slice(0, 500) : ''
 
     const isAdmin = MANAGER_ROLES.includes(profile.role)

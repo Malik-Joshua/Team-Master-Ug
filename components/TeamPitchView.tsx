@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { ChevronDown, ChevronUp } from 'lucide-react'
 
 /**
@@ -12,7 +12,7 @@ import { ChevronDown, ChevronUp } from 'lucide-react'
  *    are shown, so only 7-8 cards are ever on screen at once (no overlap).
  */
 
-type Selection = {
+export type Selection = {
   player_id: string
   player_name?: string
   player?: { name?: string }
@@ -25,12 +25,13 @@ type Selection = {
   is_assistant_captain?: boolean
 }
 
-type Stat = { attendanceRate: number | null; caps: number }
-type Category = 'forwards' | 'backs'
+export type Stat = { attendanceRate: number | null; caps: number }
+export type Category = 'forwards' | 'backs'
+export type SlotMap = Record<number, { code: string; label: string; x: number; y: number }>
 
 // Forwards pitch (1-8) and backs pitch (9-15) are shown as separate screens,
 // each laid out with generous spacing so cards never overlap.
-const FORWARDS_SLOTS: Record<number, { code: string; label: string; x: number; y: number }> = {
+export const FORWARDS_SLOTS: Record<number, { code: string; label: string; x: number; y: number }> = {
   1: { code: 'LHP', label: 'Loosehead Prop',    x: 25, y: 16 },
   2: { code: 'HK',  label: 'Hooker',            x: 50, y: 10 },
   3: { code: 'THP', label: 'Tighthead Prop',    x: 75, y: 16 },
@@ -40,7 +41,7 @@ const FORWARDS_SLOTS: Record<number, { code: string; label: string; x: number; y
   8: { code: 'N8',  label: 'Number Eight',      x: 50, y: 72 },
   7: { code: 'OF',  label: 'Openside Flanker',  x: 80, y: 66 },
 }
-const BACKS_SLOTS: Record<number, { code: string; label: string; x: number; y: number }> = {
+export const BACKS_SLOTS: Record<number, { code: string; label: string; x: number; y: number }> = {
   9:  { code: 'SH', label: 'Scrum Half',      x: 20, y: 10 },
   10: { code: 'FH', label: 'Fly Half',        x: 42, y: 24 },
   12: { code: 'IC', label: 'Inside Centre',   x: 60, y: 38 },
@@ -50,20 +51,20 @@ const BACKS_SLOTS: Record<number, { code: string; label: string; x: number; y: n
   15: { code: 'FB', label: 'Full-Back',       x: 50, y: 90 },
 }
 
-const SLUG_TO_SLOTS: Record<string, number[]> = {
+export const SLUG_TO_SLOTS: Record<string, number[]> = {
   loosehead_prop: [1], prop: [1, 3], hooker: [2], tighthead_prop: [3],
   lock: [4, 5], blindside_flanker: [6], openside_flanker: [7], flanker: [6, 7],
   '8th_man': [8], scrum_half: [9], fly_half: [10], left_wing: [11],
   inside_center: [12], outside_center: [13], right_wing: [14], winger: [11, 14],
   full_back: [15],
 }
-const FORWARD_SLUGS = new Set(['loosehead_prop', 'prop', 'hooker', 'tighthead_prop', 'lock', 'blindside_flanker', 'openside_flanker', 'flanker', '8th_man'])
+export const FORWARD_SLUGS = new Set(['loosehead_prop', 'prop', 'hooker', 'tighthead_prop', 'lock', 'blindside_flanker', 'openside_flanker', 'flanker', '8th_man'])
 
-const slugCategory = (slug?: string): Category => (FORWARD_SLUGS.has(slug || '') ? 'forwards' : 'backs')
+export const slugCategory = (slug?: string): Category => (FORWARD_SLUGS.has(slug || '') ? 'forwards' : 'backs')
 
 // Sevens (7-a-side): a single compact pitch, 3 forwards + 4 backs, no
 // forwards/backs toggle needed since it all fits on one screen.
-const SEVENS_SLOTS: Record<number, { code: string; label: string; x: number; y: number }> = {
+export const SEVENS_SLOTS: Record<number, { code: string; label: string; x: number; y: number }> = {
   1: { code: 'P',  label: 'Prop',        x: 25, y: 14 },
   2: { code: 'H',  label: 'Hooker',      x: 50, y: 8 },
   3: { code: 'P',  label: 'Prop',        x: 75, y: 14 },
@@ -72,30 +73,35 @@ const SEVENS_SLOTS: Record<number, { code: string; label: string; x: number; y: 
   6: { code: 'C',  label: 'Centre',      x: 25, y: 70 },
   7: { code: 'W',  label: 'Wing',        x: 75, y: 70 },
 }
-const SEVENS_FORWARD_SLOTS = [1, 2, 3]
-const SEVENS_BACK_SLOTS = [4, 5, 6, 7]
-const codeForSlug = (slug?: string) => {
+export const SEVENS_FORWARD_SLOTS = [1, 2, 3]
+export const SEVENS_BACK_SLOTS = [4, 5, 6, 7]
+export const codeForSlug = (slug?: string) => {
   const num = (SLUG_TO_SLOTS[slug || ''] || [])[0]
   if (num == null) return (slug || '').replace(/_/g, ' ').slice(0, 3).toUpperCase()
   return (FORWARDS_SLOTS[num] || BACKS_SLOTS[num])?.code || ''
 }
 
-const displayName = (s: Selection) => s.player_name || s.player?.name || 'Player'
-const shortName = (name: string) => {
+export const displayName = (s: Selection) => s.player_name || s.player?.name || 'Player'
+export const shortName = (name: string) => {
   const parts = name.trim().split(/\s+/)
   if (parts.length === 1) return parts[0]
   return `${parts[0][0]}. ${parts.slice(1).join(' ')}`
 }
-const initials = (name: string) =>
+export const initials = (name: string) =>
   name.trim().split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase()
 
-/** Game-style portrait player card (photo or initials). */
-function PlayerCard({ sel, stat, number, code, size = 'pitch' }: {
+/** Game-style portrait player card (photo or initials).
+ *  `rating` (0–100) overlays the card's bar area when provided (interactive
+ *  builder); otherwise the bar shows attendance, as in the read-only view. */
+export function PlayerCard({ sel, stat, number, code, size = 'pitch', rating, lowConfidence, flag }: {
   sel: Selection
   stat?: Stat
   number: number | string
   code: string
   size?: 'pitch' | 'bench'
+  rating?: number | null
+  lowConfidence?: boolean
+  flag?: 'injured' | 'unavailable' | null
 }) {
   const name = displayName(sel)
   const attend = stat?.attendanceRate
@@ -103,6 +109,8 @@ function PlayerCard({ sel, stat, number, code, size = 'pitch' }: {
   const w = size === 'pitch' ? 'w-[74px]' : 'w-[96px]'
   const topH = size === 'pitch' ? 'h-[60px]' : 'h-[86px]'
   const numText = size === 'pitch' ? 'text-base' : 'text-xl'
+  const showRating = rating != null
+  const barPct = showRating ? rating : (attend != null ? attend : 0)
 
   return (
     <div
@@ -122,11 +130,24 @@ function PlayerCard({ sel, stat, number, code, size = 'pitch' }: {
             </div>
           </div>
         )}
+        {/* Overall rating chip (top-left) when provided */}
+        {showRating && (
+          <div className="absolute left-1 top-1 flex items-center gap-0.5 rounded bg-black/70 px-1 py-[1px] leading-none ring-1 ring-white/40" title={lowConfidence ? `Rating ${rating} · low confidence (limited data)` : `Overall rating ${rating}`}>
+            <span className="text-[11px] font-black text-white">{rating}</span>
+            {lowConfidence && <span className="text-[9px] font-black text-amber-300">?</span>}
+          </div>
+        )}
+        {/* Injured / unavailable flag (bottom-left of photo) */}
+        {flag && (
+          <div className={`absolute bottom-0.5 left-0.5 rounded px-1 text-[8px] font-black uppercase leading-tight text-white ${flag === 'injured' ? 'bg-red-600' : 'bg-amber-600'}`}>
+            {flag === 'injured' ? 'INJ' : 'N/A'}
+          </div>
+        )}
         <div className="absolute right-1 top-0.5 rounded bg-tm-primary px-1 text-right leading-none">
           <div className={`${numText} font-black text-tm-on-primary`}>{number}</div>
           <div className="-mt-0.5 text-[9px] font-bold text-black">{code}</div>
         </div>
-        {(sel.is_captain || sel.is_assistant_captain) && (
+        {(sel.is_captain || sel.is_assistant_captain) && !showRating && (
           <div className="absolute left-1 top-1 flex h-4 w-4 items-center justify-center rounded-full bg-tm-primary text-[9px] font-black text-tm-on-primary ring-1 ring-white/70">
             {sel.is_captain ? 'C' : 'V'}
           </div>
@@ -134,15 +155,18 @@ function PlayerCard({ sel, stat, number, code, size = 'pitch' }: {
       </div>
       <div className="bg-tm-primary px-1 pb-1 pt-0.5">
         <div className="truncate text-center text-[10px] font-bold leading-tight text-tm-on-primary">{shortName(name)}</div>
-        <div className="mx-auto mt-0.5 h-[3px] w-[85%] overflow-hidden rounded-full bg-black/30" title={attend != null ? `Attendance ${attend}%` : 'No data yet'}>
-          <div className="h-full rounded-full bg-tm-on-primary/90" style={{ width: `${attend != null ? attend : 0}%` }} />
+        <div
+          className="mx-auto mt-0.5 h-[3px] w-[85%] overflow-hidden rounded-full bg-black/30"
+          title={showRating ? `Overall rating ${rating}${lowConfidence ? ' (low confidence)' : ''}` : (attend != null ? `Attendance ${attend}%` : 'No data yet')}
+        >
+          <div className="h-full rounded-full bg-tm-on-primary/90" style={{ width: `${barPct}%` }} />
         </div>
       </div>
     </div>
   )
 }
 
-function EmptySlot({ number, code, size = 'pitch' }: { number: number; code: string; size?: 'pitch' | 'bench' }) {
+export function EmptySlot({ number, code, size = 'pitch' }: { number: number; code: string; size?: 'pitch' | 'bench' }) {
   const w = size === 'pitch' ? 'w-[74px] py-3' : 'w-[70px] py-2.5'
   return (
     <div className={`flex ${w} flex-col items-center justify-center rounded-lg border border-dashed border-white/50 bg-black/25 opacity-70`}>
@@ -152,20 +176,32 @@ function EmptySlot({ number, code, size = 'pitch' }: { number: number; code: str
   )
 }
 
-/** Pitch showing only one unit's positions (forwards OR backs) at a time. */
-function UnitPitch({ selectionsBySlot, slots, stats }: {
-  selectionsBySlot: Record<number, Selection>
-  slots: Record<number, { code: string; label: string; x: number; y: number }>
-  stats: Record<string, Stat>
+/** The green pitch with mowing stripes, line markings and goalposts — reused by
+ *  both the read-only view and the interactive builder so they match exactly.
+ *  Children (slot cards / droppables) are overlaid absolutely. */
+export function PitchBackdrop({ pitchBackgroundImage, children }: {
+  pitchBackgroundImage?: string
+  children?: ReactNode
 }) {
   return (
     <div className="relative aspect-[4/3] w-full overflow-hidden rounded-lg bg-gradient-to-b from-green-600 to-green-700 shadow-inner">
-      {/* mowing stripes */}
-      <div className="absolute inset-0 opacity-15">
-        {Array.from({ length: 8 }).map((_, i) => (
-          <div key={i} className={`h-[12.5%] w-full ${i % 2 === 0 ? 'bg-black/25' : ''}`} />
-        ))}
-      </div>
+      {/* Aerial pitch background image if provided */}
+      {pitchBackgroundImage && (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          src={pitchBackgroundImage}
+          alt="Rugby pitch"
+          className="absolute inset-0 h-full w-full object-cover"
+        />
+      )}
+      {/* mowing stripes (only if no background image) */}
+      {!pitchBackgroundImage && (
+        <div className="absolute inset-0 opacity-15">
+          {Array.from({ length: 8 }).map((_, i) => (
+            <div key={i} className={`h-[12.5%] w-full ${i % 2 === 0 ? 'bg-black/25' : ''}`} />
+          ))}
+        </div>
+      )}
       {/* Rugby pitch markings: in-goal areas, try lines, 5m/22m/halfway lines,
           5m & 15m channel markers, and goalposts — so it reads as a real
           rugby pitch, not a plain green rectangle. */}
@@ -206,6 +242,20 @@ function UnitPitch({ selectionsBySlot, slots, stats }: {
           </g>
         ))}
       </svg>
+      {children}
+    </div>
+  )
+}
+
+/** Pitch showing only one unit's positions (forwards OR backs) at a time. */
+function UnitPitch({ selectionsBySlot, slots, stats, pitchBackgroundImage }: {
+  selectionsBySlot: Record<number, Selection>
+  slots: Record<number, { code: string; label: string; x: number; y: number }>
+  stats: Record<string, Stat>
+  pitchBackgroundImage?: string
+}) {
+  return (
+    <PitchBackdrop pitchBackgroundImage={pitchBackgroundImage}>
       {Object.entries(slots).map(([numStr, slot]) => {
         const num = Number(numStr)
         const sel = selectionsBySlot[num]
@@ -219,7 +269,7 @@ function UnitPitch({ selectionsBySlot, slots, stats }: {
           </div>
         )
       })}
-    </div>
+    </PitchBackdrop>
   )
 }
 
@@ -242,7 +292,7 @@ function UnitToggle({ category, onToggle }: { category: Category; onToggle: () =
   )
 }
 
-export default function TeamPitchView({ starting, substitutes, stats, format = 'fifteens' }: {
+export default function TeamPitchView({ starting, substitutes, stats, format = 'fifteens', pitchBackgroundImage }: {
   starting: Selection[]
   substitutes: Selection[]
   stats: Record<string, Stat>
@@ -250,6 +300,8 @@ export default function TeamPitchView({ starting, substitutes, stats, format = '
    *  toggle needed); 'fifteens' shows the full 15-a-side view with the
    *  Forwards/Backs toggle. */
   format?: 'sevens' | 'fifteens'
+  /** Optional background image URL for the pitch (e.g., aerial view) */
+  pitchBackgroundImage?: string
 }) {
   const [tab, setTab] = useState<'starting' | 'bench'>('starting')
   const [category, setCategory] = useState<Category>('forwards')
@@ -291,7 +343,7 @@ export default function TeamPitchView({ starting, substitutes, stats, format = '
                 Sevens · 7 on the field
               </span>
             </div>
-            <UnitPitch selectionsBySlot={sevensSlots} slots={SEVENS_SLOTS} stats={stats} />
+            <UnitPitch selectionsBySlot={sevensSlots} slots={SEVENS_SLOTS} stats={stats} pitchBackgroundImage={pitchBackgroundImage} />
             {unplacedSevens.length > 0 && (
               <div className="mt-3">
                 <h5 className="mb-2 text-xs font-semibold uppercase tracking-wide text-tm-text-3">Other starters</h5>
@@ -367,6 +419,7 @@ export default function TeamPitchView({ starting, substitutes, stats, format = '
             selectionsBySlot={slotAssignments}
             slots={category === 'forwards' ? FORWARDS_SLOTS : BACKS_SLOTS}
             stats={stats}
+            pitchBackgroundImage={pitchBackgroundImage}
           />
 
           {unplacedInCategory.length > 0 && (

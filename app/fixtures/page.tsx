@@ -18,6 +18,7 @@ import LiveNowBadge from '@/components/ui/LiveNowBadge'
 import * as XLSX from 'xlsx'
 import SquadMultiPicker from '@/components/SquadMultiPicker'
 import { SQUAD_DEFS } from '@/lib/squads'
+import InteractiveSquadSelector from '@/components/InteractiveSquadSelector'
 
 // Availability chip for a selected player (from the "confirm your availability"
 // email flow). Returns null while nothing has been sent/responded.
@@ -232,6 +233,8 @@ export default function FixturesPage() {
   const [editingRoster, setEditingRoster] = useState(true)
   const [showSavedTeam, setShowSavedTeam] = useState(false)
   const [deletingSquad, setDeletingSquad] = useState(false)
+  // Toggle for new interactive squad selector
+  const [useInteractiveSelector, setUseInteractiveSelector] = useState(false)
   // Tracks the match whose collapsed/expanded view mode has been initialised, so
   // background reloads don't reset the coach's Edit/View choice.
   const viewModeMatch = useRef<string | null>(null)
@@ -4543,15 +4546,25 @@ export default function FixturesPage() {
             {editingRoster && (
             <div className="bg-tm-surface rounded-card border border-tm-border shadow-soft overflow-hidden">
               <div className="p-6 border-b border-tm-border">
-                <h3 className="text-xl font-bold text-tm-text-1 flex items-center gap-2">
-                  <Users className="w-5 h-5" />
-                  Available Players
-                </h3>
-                <p className="mt-1 text-xs text-tm-text-3">
-                  {squadFormat === 'sevens'
-                    ? `Sevens format — grouped by Forwards/Backs. Squad capped at ${maxSquadSize}, ${maxStarting} on the field at once.`
-                    : 'Grouped by position. Selection stats (attendance & caps) fill in as your club logs training sessions and matches.'}
-                </p>
+                <div className="flex items-center justify-between">
+                  <div>
+                    <h3 className="text-xl font-bold text-tm-text-1 flex items-center gap-2">
+                      <Users className="w-5 h-5" />
+                      Available Players
+                    </h3>
+                    <p className="mt-1 text-xs text-tm-text-3">
+                      {squadFormat === 'sevens'
+                        ? `Sevens format — grouped by Forwards/Backs. Squad capped at ${maxSquadSize}, ${maxStarting} on the field at once.`
+                        : 'Grouped by position. Selection stats (attendance & caps) fill in as your club logs training sessions and matches.'}
+                    </p>
+                  </div>
+                  <button
+                    onClick={() => setUseInteractiveSelector(!useInteractiveSelector)}
+                    className="px-4 py-2 bg-tm-primary text-white rounded-lg text-sm font-medium hover:opacity-90"
+                  >
+                    {useInteractiveSelector ? 'Switch to List View' : 'Switch to Pitch View'}
+                  </button>
+                </div>
 
                 {/* Quick-start: copy a previous squad, then edit the roster below */}
                 {previousSquads.filter((s) => s.match_id !== selectedMatchId).length > 0 && (
@@ -4807,6 +4820,26 @@ export default function FixturesPage() {
                   })}
                 </div>
               </div>
+
+              {/* Interactive Squad Selector - Pitch View */}
+              {useInteractiveSelector && (
+                <div className="p-6">
+                  <InteractiveSquadSelector
+                    availablePlayers={availablePlayers}
+                    teamSelections={teamSelections}
+                    onSelectionChange={setTeamSelections}
+                    onSave={handleSave}
+                    format={squadFormat}
+                    benchLimit={Math.max(1, maxSquadSize - maxStarting)}
+                    injuredPlayerIds={injuredPlayerIds}
+                    availabilityById={Object.fromEntries(
+                      Array.from(teamSelections.values())
+                        .map((s: any) => [s.player_id, s.availability_status])
+                        .filter(([, v]) => !!v)
+                    )}
+                  />
+                </div>
+              )}
             </div>
             )}
           </>

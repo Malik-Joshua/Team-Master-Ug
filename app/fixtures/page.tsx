@@ -4553,9 +4553,11 @@ export default function FixturesPage() {
                       Available Players
                     </h3>
                     <p className="mt-1 text-xs text-tm-text-3">
-                      {squadFormat === 'sevens'
-                        ? `Sevens format — grouped by Forwards/Backs. Squad capped at ${maxSquadSize}, ${maxStarting} on the field at once.`
-                        : 'Grouped by position. Selection stats (attendance & caps) fill in as your club logs training sessions and matches.'}
+                      {useInteractiveSelector
+                        ? 'Pitch View — drag players between the tray, bench and pitch, or tap a card to place it. Tap the eye for stats.'
+                        : squadFormat === 'sevens'
+                          ? `Sevens format — grouped by Forwards/Backs. Squad capped at ${maxSquadSize}, ${maxStarting} on the field at once.`
+                          : 'Grouped by position. Selection stats (attendance & caps) fill in as your club logs training sessions and matches.'}
                     </p>
                   </div>
                   <button

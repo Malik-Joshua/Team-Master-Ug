@@ -455,7 +455,7 @@ export default function SquadsPage() {
                         <button onClick={() => generateConsentForm(r.id)} className="inline-flex items-center gap-1 text-[11px] font-semibold text-tm-secondary hover:underline">
                           <FileText className="w-3 h-3" /> Generate form
                         </button>
-                        {isManager && (
+                        {(isManager || isCoach) && (
                           <button onClick={() => pickSignedForm(r.id)} disabled={consentBusy === r.id} className="inline-flex items-center gap-1 text-[11px] font-semibold text-tm-text-2 hover:underline disabled:opacity-50">
                             <Upload className="w-3 h-3" /> {consentBusy === r.id ? 'Uploading…' : (r.has_signed_form ? 'Replace signed form' : 'Upload signed form')}
                           </button>
@@ -525,6 +525,26 @@ export default function SquadsPage() {
                       </p>
                       {!isManager && <p className="text-xs text-tm-text-3">Requested by {r.requested_by_name}</p>}
                       {r.needs_admin_override && r.status === 'pending' && <p className="text-[11px] text-[#E05757] mt-0.5">Awaiting admin authorization ({r.bands_up} age groups up)</p>}
+                      {/* The requesting coach's task: attach the guardian consent /
+                          requirements for a minor's move up, so an admin can authorise
+                          and accept it. Available while the request is still pending. */}
+                      {isCoach && r.is_minor_move && r.status === 'pending' && (
+                        <div className="mt-1.5">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {r.has_signed_form
+                              ? <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-success/10 text-success">✓ Signed form attached</span>
+                              : <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#E05757]/10 text-[#E05757]">Action needed: attach guardian consent</span>}
+                          </div>
+                          <div className="flex flex-wrap items-center gap-2 mt-1.5">
+                            <button onClick={() => generateConsentForm(r.id)} className="inline-flex items-center gap-1 text-[11px] font-semibold text-tm-secondary hover:underline">
+                              <FileText className="w-3 h-3" /> Generate form
+                            </button>
+                            <button onClick={() => pickSignedForm(r.id)} disabled={consentBusy === r.id} className="inline-flex items-center gap-1 text-[11px] font-semibold text-tm-text-2 hover:underline disabled:opacity-50">
+                              <Upload className="w-3 h-3" /> {consentBusy === r.id ? 'Uploading…' : (r.has_signed_form ? 'Replace signed form' : 'Upload signed form')}
+                            </button>
+                          </div>
+                        </div>
+                      )}
                     </div>
                     <span className={`px-2 py-0.5 rounded-full text-xs font-semibold capitalize flex-shrink-0 ${tone}`}>{r.status}</span>
                     {isCoach && r.status === 'pending' && (

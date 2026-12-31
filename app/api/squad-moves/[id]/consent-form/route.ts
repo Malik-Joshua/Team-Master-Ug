@@ -3,6 +3,7 @@ import { jsPDF } from 'jspdf'
 import { createClient } from '@/lib/supabase/server'
 import { createClient as createServiceClient } from '@supabase/supabase-js'
 import { squadName } from '@/lib/squads'
+import { getCoachSquadKeys } from '@/lib/squadCoaches'
 import {
   DOCUMENT_BUCKET, ALLOWED_MIME, MAX_DOC_BYTES, isMissingDocTable,
 } from '@/lib/playerDocuments'
@@ -236,19 +237,36 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
 }
 
 // POST — upload the SIGNED guardian consent form and attach it to this move.
-//   Managers (data_admin/admin) only: they file the signed form. Stores it as
-//   a private player_documents row (doc_type 'consent_form') and links it to
-//   the request via guardian_document_id.
+//   Allowed for: managers (data_admin/admin), the coach who REQUESTED the move
+//   (so the coach who triggered the protocol can attach the consent they
+//   collected — e.g. while an over-cap move waits on admin authorization), and
+//   the receiving squad's coach. Stores it as a private player_documents row
+//   (doc_type 'consent_form') and links it to the request via
+//   guardian_document_id.
 export async function POST(request: NextRequest, { params }: { params: { id: string } }) {
   const a = await authUserRole()
   if ('error' in a) return a.error
-  if (!MANAGER_ROLES.includes(a.role)) {
-    return NextResponse.json({ error: 'Only the Data Admin or an admin can upload the signed consent form.' }, { status: 403 })
-  }
   try {
     const sa = admin()
     const { data: req, error: reqErr } = await sa.from('squad_move_requests').select('*').eq('id', params.id).single()
     if (reqErr || !req) return NextResponse.json({ error: 'Request not found' }, { status: 404 })
+
+    // Authorise: managers always; otherwise a coach who requested this move or
+    // who coaches the destination squad (the receiving coach).
+    if (!MANAGER_ROLES.includes(a.role)) {
+      let allowed = false
+      if (COACH_ROLES.includes(a.role)) {
+        if (req.requested_by === a.user.id) {
+          allowed = true
+        } else {
+          const keys = await getCoachSquadKeys(sa, a.user.id)
+          if (keys && keys.has(`${req.to_age_group}:${req.to_gender}`)) allowed = true
+        }
+      }
+      if (!allowed) {
+        return NextResponse.json({ error: 'Only the requesting or receiving coach, the Data Admin or an admin can upload the signed consent form.' }, { status: 403 })
+      }
+    }
 
     const form = await request.formData()
     const file = form.get('file') as File | null

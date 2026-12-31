@@ -259,6 +259,39 @@ export function calculateRatings(
 }
 
 /**
+ * Form (season) weights: the current-season rating excludes caps entirely —
+ * caps is a career/longevity stat, so a veteran shouldn't auto-rank high on
+ * current form. The engine renormalises the remaining weights to 100%
+ * automatically (a zero weight is simply never added to the total), so these
+ * are the default weights with caps zeroed.
+ */
+export function getFormWeights(): Record<'forwards' | 'backs', RatingWeights> {
+  const base = getDefaultWeights()
+  return {
+    forwards: { ...base.forwards, caps_weight: 0 },
+    backs: { ...base.backs, caps_weight: 0 },
+  }
+}
+
+/**
+ * Shrink a season rating toward an anchor (the player's career rating, or a
+ * neutral 50 when there's little career to go on) based on how many minutes
+ * the player has actually played this season. Early in a season a player has
+ * almost no data, so the rating sits near the anchor and is stable; as season
+ * minutes accrue, the season performance takes over. K is the "half-weight"
+ * point in minutes (~2 full matches).
+ */
+export function shrinkRating(
+  seasonRating: number,
+  anchor: number,
+  seasonMinutes: number,
+  k = 160,
+): number {
+  const w = seasonMinutes / (seasonMinutes + k)
+  return Math.round(seasonRating * w + anchor * (1 - w))
+}
+
+/**
  * Get default rating weights
  */
 export function getDefaultWeights(): Record<'forwards' | 'backs', RatingWeights> {

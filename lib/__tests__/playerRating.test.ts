@@ -7,6 +7,8 @@ import {
   calculatePlayerRating,
   calculateRatings,
   getDefaultWeights,
+  getFormWeights,
+  shrinkRating,
   type PlayerStats,
   type RatingWeights,
 } from '../playerRating'
@@ -412,6 +414,51 @@ describe('Player Rating Logic', () => {
       const rating = calculatePlayerRating(player, [player], defaultWeights.forwards)
 
       expect(rating.confidence).toBe('low')
+    })
+  })
+
+  describe('Form (season) weights', () => {
+    it('zeroes the caps weight for both position groups', () => {
+      const form = getFormWeights()
+      expect(form.forwards.caps_weight).toBe(0)
+      expect(form.backs.caps_weight).toBe(0)
+      // other weights are unchanged from the defaults
+      expect(form.forwards.tackle_rate_weight).toBe(defaultWeights.forwards.tackle_rate_weight)
+      expect(form.backs.tries_weight).toBe(defaultWeights.backs.tries_weight)
+    })
+
+    it('caps do not change the Form rating (two players identical but for caps)', () => {
+      const base = (caps: number): PlayerStats => ({
+        player_id: `p${caps}`, position: 'lock', category: 'forwards',
+        tackles_made: 20, tackles_missed: 5, ball_handling_errors: 2,
+        carries: 12, tries_scored: 1, minutes_played: 240,
+        attendance_rate: 80, recent_fitness: 75, caps,
+      })
+      const veteran = base(100)
+      const rookie = base(1)
+      const form = getFormWeights()
+      // compared within the same cohort so normalisation is identical
+      const vr = calculatePlayerRating(veteran, [veteran, rookie], form.forwards)
+      const rr = calculatePlayerRating(rookie, [veteran, rookie], form.forwards)
+      expect(vr.overall_rating).toBe(rr.overall_rating)
+    })
+  })
+
+  describe('shrinkRating (early-season anchoring)', () => {
+    it('returns the anchor exactly when there are no season minutes', () => {
+      expect(shrinkRating(90, 60, 0)).toBe(60)
+    })
+
+    it('leans toward the season rating as minutes accrue past K', () => {
+      const anchor = 50
+      const season = 90
+      const low = shrinkRating(season, anchor, 40)   // few minutes -> near anchor
+      const high = shrinkRating(season, anchor, 640)  // many minutes -> near season
+      expect(low).toBeLessThan(high)
+      expect(low).toBeGreaterThanOrEqual(anchor)
+      expect(high).toBeLessThanOrEqual(season)
+      // at K (160) it is the midpoint of season and anchor
+      expect(shrinkRating(season, anchor, 160)).toBe(Math.round((season + anchor) / 2))
     })
   })
 })

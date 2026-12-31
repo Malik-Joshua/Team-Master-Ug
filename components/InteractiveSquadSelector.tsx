@@ -51,7 +51,15 @@ interface TeamSelection {
   is_assistant_captain?: boolean
 }
 
-export type RatingWithStats = PlayerRating & { stats: PlayerStats }
+export type RatingWithStats = PlayerRating & {
+  stats: PlayerStats
+  // Season-aware extras from /api/players/ratings (optional for back-compat):
+  career_rating?: number
+  season_rating?: number
+  career_caps?: number
+  fitness_source?: 'test' | 'attendance' | 'none'
+  season_year?: number
+}
 
 interface SquadSelectorProps {
   availablePlayers: Player[]
@@ -765,15 +773,18 @@ function PlayerStatsModal({ player, rating, inSquad, isCaptain, isVice, onSetArm
   const s = rating?.stats
   const tackleRate = s && (s.tackles_made + s.tackles_missed) > 0
     ? Math.round((s.tackles_made / (s.tackles_made + s.tackles_missed)) * 100) : null
+  const fitnessHint = rating?.fitness_source === 'test' ? 'latest fitness test (physio)'
+    : rating?.fitness_source === 'attendance' ? 'training attendance (no test yet)'
+    : 'no fitness data'
   const rows: { label: string; value: string; hint?: string }[] = s ? [
-    { label: 'Caps', value: `${s.caps}`, hint: 'appearances (incl. club history)' },
+    { label: 'Appearances', value: `${s.caps}`, hint: 'this season' },
     { label: 'Tries', value: `${s.tries_scored}`, hint: `${rating!.normalized_stats.tries_per_80.toFixed(2)} / 80 min` },
     { label: 'Carries', value: `${s.carries}`, hint: `${rating!.normalized_stats.carries_per_80.toFixed(1)} / 80 min` },
     { label: 'Tackle rate', value: tackleRate == null ? '–' : `${tackleRate}%`, hint: `${s.tackles_made} made · ${s.tackles_missed} missed` },
     { label: 'Error rate', value: `${rating!.normalized_stats.errors_per_80.toFixed(2)}`, hint: 'handling errors / 80 min (lower is better)' },
-    { label: 'Fitness (recent)', value: s.recent_fitness == null ? '–' : `${s.recent_fitness}%`, hint: 'last 4 weeks of training' },
-    { label: 'Attendance', value: s.attendance_rate == null ? '–' : `${s.attendance_rate}%`, hint: 'training attendance' },
-    { label: 'Minutes', value: `${s.minutes_played}`, hint: 'tracked match minutes' },
+    { label: 'Fitness', value: s.recent_fitness == null ? '–' : `${s.recent_fitness}`, hint: fitnessHint },
+    { label: 'Attendance', value: s.attendance_rate == null ? '–' : `${s.attendance_rate}%`, hint: 'training attendance (season)' },
+    { label: 'Minutes', value: `${s.minutes_played}`, hint: 'tracked match minutes (season)' },
   ] : []
 
   return (
@@ -792,7 +803,10 @@ function PlayerStatsModal({ player, rating, inSquad, isCaptain, isVice, onSetArm
             {rating && (
               <div className="flex flex-col items-center">
                 <span className="text-2xl font-black leading-none text-tm-primary">{rating.overall_rating}</span>
-                <span className="text-[9px] font-bold uppercase tracking-wide text-tm-text-3">Overall</span>
+                <span className="text-[9px] font-bold uppercase tracking-wide text-tm-text-3">Form</span>
+                {typeof rating.career_rating === 'number' && (
+                  <span className="mt-0.5 text-[9px] font-semibold text-tm-text-3">Career {rating.career_rating}</span>
+                )}
               </div>
             )}
             <button onClick={onClose} className="rounded-full p-1.5 text-tm-text-3 hover:bg-tm-surface-hover hover:text-tm-text-1" aria-label="Close">
@@ -846,7 +860,7 @@ function PlayerStatsModal({ player, rating, inSquad, isCaptain, isVice, onSetArm
           <div className="mt-4 flex items-start gap-2 rounded-lg border border-tm-border bg-tm-surface-hover px-3 py-2.5">
             <Info className="mt-0.5 h-3.5 w-3.5 flex-shrink-0 text-tm-text-3" />
             <p className="text-[11px] leading-snug text-tm-text-3">
-              These figures come only from the categories TeamMaster tracks for each player: <b className="text-tm-text-2">match stats</b> (tries, carries, tackles, handling errors, minutes), <b className="text-tm-text-2">training attendance &amp; recent fitness</b>, and <b className="text-tm-text-2">caps</b> (including pre-TeamMaster club history). The overall rating weights these by position and is advisory — the coach always decides.
+              <b className="text-tm-text-2">Form</b> is this season only — it resets each season, so players rebuild it through <b className="text-tm-text-2">match stats</b> (tries, carries, tackles, handling errors, minutes), <b className="text-tm-text-2">training attendance</b> and <b className="text-tm-text-2">fitness</b> (from the physio&apos;s latest test; falls back to attendance until a test is recorded). Caps don&apos;t count toward Form. Early in a season Form sits near the player&apos;s <b className="text-tm-text-2">Career</b> rating and shifts as they play. The rating weights these by position and is advisory — the coach always decides.
             </p>
           </div>
         </div>

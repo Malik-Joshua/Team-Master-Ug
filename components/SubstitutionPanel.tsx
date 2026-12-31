@@ -47,14 +47,14 @@ function tackleRate(r?: RatingWithStats): number | null {
 }
 
 const METRICS: Metric[] = [
-  { key: 'overall', label: 'Overall rating', value: (r) => r?.overall_rating ?? null, fmt: (v) => (v == null ? '–' : `${v}`) },
+  { key: 'overall', label: 'Form rating', value: (r) => r?.overall_rating ?? null, fmt: (v) => (v == null ? '–' : `${v}`) },
   { key: 'tackle', label: 'Tackle rate', value: tackleRate, fmt: (v) => (v == null ? '–' : `${v}%`) },
   { key: 'carries', label: 'Carries / 80', value: (r) => r?.normalized_stats.carries_per_80 ?? null, fmt: (v) => (v == null ? '–' : v.toFixed(1)) },
   { key: 'tries', label: 'Tries / 80', value: (r) => r?.normalized_stats.tries_per_80 ?? null, fmt: (v) => (v == null ? '–' : v.toFixed(2)) },
   { key: 'errors', label: 'Error rate / 80', value: (r) => r?.normalized_stats.errors_per_80 ?? null, fmt: (v) => (v == null ? '–' : v.toFixed(2)), lowerIsBetter: true },
-  { key: 'fitness', label: 'Fitness (recent)', value: (r) => r?.stats.recent_fitness ?? null, fmt: (v) => (v == null ? '–' : `${v}%`) },
+  { key: 'fitness', label: 'Fitness', value: (r) => r?.stats.recent_fitness ?? null, fmt: (v) => (v == null ? '–' : `${v}`) },
   { key: 'attendance', label: 'Attendance', value: (r) => r?.stats.attendance_rate ?? null, fmt: (v) => (v == null ? '–' : `${v}%`) },
-  { key: 'caps', label: 'Caps', value: (r) => r?.stats.caps ?? null, fmt: (v) => (v == null ? '–' : `${v}`) },
+  { key: 'caps', label: 'Appearances', value: (r) => r?.stats.caps ?? null, fmt: (v) => (v == null ? '–' : `${v}`) },
 ]
 
 function Avatar({ p }: { p: Player }) {

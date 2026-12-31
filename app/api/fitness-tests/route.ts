@@ -8,6 +8,13 @@ export const dynamic = 'force-dynamic'
 const WRITE_ROLES = ['physio', 'admin', 'data_admin']
 const VIEW_ROLES = ['physio', 'admin', 'data_admin', 'coach', 'asst_coach']
 
+// PostgREST reports a missing table as "Could not find the table ... in the
+// schema cache"; raw Postgres says "relation ... does not exist". Match both.
+function isMissingTable(msg: string | undefined): boolean {
+  if (!msg) return false
+  return /fitness_tests/.test(msg) && /(does not exist|schema cache|could not find the table)/i.test(msg)
+}
+
 function admin() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY
@@ -50,7 +57,7 @@ export async function GET(request: NextRequest) {
       .eq('player_id', playerId)
       .order('test_date', { ascending: false })
     if (error) {
-      if (/relation .*fitness_tests.* does not exist/i.test(error.message)) {
+      if (isMissingTable(error.message)) {
         return NextResponse.json({ tests: [], migrationRequired: true })
       }
       throw error
@@ -105,7 +112,7 @@ export async function POST(request: NextRequest) {
 
     const { data, error } = await sa.from('fitness_tests').insert(row).select().single()
     if (error) {
-      if (/relation .*fitness_tests.* does not exist/i.test(error.message)) {
+      if (isMissingTable(error.message)) {
         return NextResponse.json({ error: 'Fitness tests need migration 080. Run it, then try again.', migrationRequired: true }, { status: 400 })
       }
       throw error

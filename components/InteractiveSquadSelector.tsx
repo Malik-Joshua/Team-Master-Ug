@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react'
-import { Users, RotateCcw, Save, Undo2, AlertTriangle, Info } from 'lucide-react'
+import { Users, RotateCcw, Save, Undo2, AlertTriangle, Info, Eye, Crown, Download, X, ShieldHalf } from 'lucide-react'
 import {
   DndContext,
   pointerWithin,
@@ -58,6 +58,9 @@ interface SquadSelectorProps {
   teamSelections: Map<string, TeamSelection>
   onSelectionChange: (selections: Map<string, TeamSelection>) => void
   onSave?: () => void
+  /** Download the saved squad list (branded PDF). Shown as a toolbar button. */
+  onDownload?: () => void
+  downloading?: boolean
   format?: 'fifteens' | 'sevens'
   pitchBackgroundImage?: string
   /** Bench size — configurable per club. */
@@ -78,6 +81,8 @@ export default function InteractiveSquadSelector({
   teamSelections,
   onSelectionChange,
   onSave,
+  onDownload,
+  downloading,
   format = 'fifteens',
   pitchBackgroundImage,
   benchLimit,
@@ -94,6 +99,7 @@ export default function InteractiveSquadSelector({
   const [toast, setToast] = useState<string | null>(null)
   const [ratings, setRatings] = useState<Record<string, RatingWithStats>>({})
   const [pending, setPending] = useState<null | { incomingId: string; outgoingId: string; slot: number }>(null)
+  const [statsFor, setStatsFor] = useState<string | null>(null) // player_id whose stats modal is open
 
   // Undo stack + initial snapshot for reset.
   const initialRef = useRef<Map<string, TeamSelection> | null>(null)
@@ -182,6 +188,28 @@ export default function InteractiveSquadSelector({
     undoStack.current.push(new Map(teamSelections))
     setUndoDepth(undoStack.current.length)
     onSelectionChange(next)
+  }
+
+  // Set / clear the captain (C) or assistant captain (V) armband. Only one of
+  // each exists at a time, and a player can't hold both. Persists with the
+  // squad on Save (fixture_team_selections.is_captain / is_assistant_captain).
+  const setArmband = (pid: string, role: 'captain' | 'vice' | null) => {
+    if (!teamSelections.has(pid)) return
+    const next = new Map(teamSelections)
+    for (const [id, sel] of next) {
+      const s = { ...sel }
+      if (role === 'captain') s.is_captain = id === pid
+      if (role === 'vice') s.is_assistant_captain = id === pid
+      if (id === pid) {
+        if (role === 'captain') s.is_assistant_captain = false
+        else if (role === 'vice') s.is_captain = false
+        else { s.is_captain = false; s.is_assistant_captain = false }
+      }
+      next.set(id, s)
+    }
+    commit(next)
+    const nm = playerById.get(pid)?.name || 'Player'
+    showToast(role === 'captain' ? `${nm} is now captain (C)` : role === 'vice' ? `${nm} is now vice-captain (V)` : `Armband removed from ${nm}`)
   }
 
   const baseSelection = (pid: string): TeamSelection => {
@@ -393,6 +421,13 @@ export default function InteractiveSquadSelector({
               className="flex items-center gap-1.5 rounded-lg bg-tm-surface-hover px-3 py-2 text-sm text-tm-text-1">
               <RotateCcw className="h-4 w-4" /> Reset
             </button>
+            {onDownload && (
+              <button onClick={onDownload} disabled={downloading}
+                className="flex items-center gap-1.5 rounded-lg border border-tm-border bg-tm-surface-hover px-3 py-2 text-sm text-tm-text-1 hover:bg-tm-surface disabled:opacity-50"
+                title="Download the saved squad list (PDF)">
+                <Download className="h-4 w-4" /> {downloading ? 'Preparing…' : 'Squad list'}
+              </button>
+            )}
             {onSave && (
               <button onClick={onSave}
                 className="flex items-center gap-1.5 rounded-lg bg-tm-primary px-4 py-2 text-sm font-semibold text-tm-on-primary hover:opacity-90">
@@ -447,6 +482,9 @@ export default function InteractiveSquadSelector({
                     rating={ratings[occupantId]?.overall_rating ?? null}
                     lowConfidence={ratings[occupantId]?.confidence === 'low'}
                     flag={flagFor(occupantId)}
+                    isCaptain={teamSelections.get(occupantId)?.is_captain}
+                    isVice={teamSelections.get(occupantId)?.is_assistant_captain}
+                    onViewStats={() => setStatsFor(occupantId)}
                     selected={selectedId === occupantId}
                     onTap={() => {
                       // If another player is already picked, tapping this slot's
@@ -482,6 +520,9 @@ export default function InteractiveSquadSelector({
                   rating={ratings[pid]?.overall_rating ?? null}
                   lowConfidence={ratings[pid]?.confidence === 'low'}
                   flag={flagFor(pid)}
+                  isCaptain={teamSelections.get(pid)?.is_captain}
+                  isVice={teamSelections.get(pid)?.is_assistant_captain}
+                  onViewStats={() => setStatsFor(pid)}
                   selected={selectedId === pid}
                   onTap={() => handleCardTap(pid)}
                 />
@@ -512,6 +553,7 @@ export default function InteractiveSquadSelector({
                 rating={ratings[p.user_id]?.overall_rating ?? null}
                 lowConfidence={ratings[p.user_id]?.confidence === 'low'}
                 flag={flagFor(p.user_id)}
+                onViewStats={() => setStatsFor(p.user_id)}
                 selected={selectedId === p.user_id}
                 onTap={() => handleCardTap(p.user_id)}
               />
@@ -553,6 +595,19 @@ export default function InteractiveSquadSelector({
         />
       )}
 
+      {/* Player stats modal (eye icon) */}
+      {statsFor && playerById.get(statsFor) && (
+        <PlayerStatsModal
+          player={playerById.get(statsFor)!}
+          rating={ratings[statsFor]}
+          inSquad={teamSelections.has(statsFor)}
+          isCaptain={!!teamSelections.get(statsFor)?.is_captain}
+          isVice={!!teamSelections.get(statsFor)?.is_assistant_captain}
+          onSetArmband={(role) => setArmband(statsFor, role)}
+          onClose={() => setStatsFor(null)}
+        />
+      )}
+
       {/* Toast */}
       {toast && (
         <div className="fixed inset-x-0 bottom-5 z-[60] flex justify-center px-4">
@@ -567,7 +622,7 @@ export default function InteractiveSquadSelector({
 }
 
 // ---- Draggable card wrapper -------------------------------------------------
-function DraggableCard({ pid, player, number, code, size = 'pitch', rating, lowConfidence, flag, selected, onTap }: {
+function DraggableCard({ pid, player, number, code, size = 'pitch', rating, lowConfidence, flag, selected, isCaptain, isVice, onTap, onViewStats }: {
   pid: string
   player: Player
   number: number | string
@@ -577,7 +632,10 @@ function DraggableCard({ pid, player, number, code, size = 'pitch', rating, lowC
   lowConfidence?: boolean
   flag?: 'injured' | 'unavailable' | null
   selected?: boolean
+  isCaptain?: boolean
+  isVice?: boolean
   onTap?: () => void
+  onViewStats?: () => void
 }) {
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: pid })
   const sel: Selection = {
@@ -585,6 +643,8 @@ function DraggableCard({ pid, player, number, code, size = 'pitch', rating, lowC
     player: { name: player.name },
     profile_picture_url: player.profile_picture_url,
     position: player.players.position,
+    is_captain: isCaptain,
+    is_assistant_captain: isVice,
   }
   return (
     <div
@@ -592,9 +652,23 @@ function DraggableCard({ pid, player, number, code, size = 'pitch', rating, lowC
       {...listeners}
       {...attributes}
       onClick={(e) => { e.stopPropagation(); onTap?.() }}
-      className={`touch-none rounded-lg transition-opacity ${isDragging ? 'opacity-30' : ''} ${selected ? 'ring-2 ring-tm-primary ring-offset-1 ring-offset-tm-surface' : ''}`}
+      className={`group/card relative touch-none rounded-lg transition-opacity ${isDragging ? 'opacity-30' : ''} ${selected ? 'ring-2 ring-tm-primary ring-offset-1 ring-offset-tm-surface' : ''}`}
     >
       <PlayerCard sel={sel} number={number} code={code} size={size} rating={rating} lowConfidence={lowConfidence} flag={flag} />
+      {onViewStats && (
+        <button
+          type="button"
+          // stopPropagation on pointerdown prevents dnd-kit from starting a drag;
+          // on click prevents the card's tap-to-place/select.
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={(e) => { e.stopPropagation(); onViewStats() }}
+          title="View player stats"
+          aria-label={`View ${player.name}'s stats`}
+          className="absolute bottom-0.5 right-0.5 z-10 flex h-5 w-5 items-center justify-center rounded-full bg-black/70 text-white ring-1 ring-white/50 opacity-80 hover:opacity-100 hover:bg-black"
+        >
+          <Eye className="h-3 w-3" />
+        </button>
+      )}
     </div>
   )
 }
@@ -671,6 +745,111 @@ function TrayZone({ category, count, onTap, children }: {
         className={`flex min-h-[96px] flex-wrap gap-3 p-4 transition-colors ${isOver ? 'bg-tm-surface-hover ring-2 ring-inset ring-tm-border' : ''}`}
       >
         {children}
+      </div>
+    </div>
+  )
+}
+
+// ---- Player stats modal (eye icon) -----------------------------------------
+// Shows a player's full stats from the real data TeamMaster tracks, with a note
+// naming those categories, plus captain / vice-captain controls.
+function PlayerStatsModal({ player, rating, inSquad, isCaptain, isVice, onSetArmband, onClose }: {
+  player: Player
+  rating?: RatingWithStats
+  inSquad: boolean
+  isCaptain: boolean
+  isVice: boolean
+  onSetArmband: (role: 'captain' | 'vice' | null) => void
+  onClose: () => void
+}) {
+  const s = rating?.stats
+  const tackleRate = s && (s.tackles_made + s.tackles_missed) > 0
+    ? Math.round((s.tackles_made / (s.tackles_made + s.tackles_missed)) * 100) : null
+  const rows: { label: string; value: string; hint?: string }[] = s ? [
+    { label: 'Caps', value: `${s.caps}`, hint: 'appearances (incl. club history)' },
+    { label: 'Tries', value: `${s.tries_scored}`, hint: `${rating!.normalized_stats.tries_per_80.toFixed(2)} / 80 min` },
+    { label: 'Carries', value: `${s.carries}`, hint: `${rating!.normalized_stats.carries_per_80.toFixed(1)} / 80 min` },
+    { label: 'Tackle rate', value: tackleRate == null ? '–' : `${tackleRate}%`, hint: `${s.tackles_made} made · ${s.tackles_missed} missed` },
+    { label: 'Error rate', value: `${rating!.normalized_stats.errors_per_80.toFixed(2)}`, hint: 'handling errors / 80 min (lower is better)' },
+    { label: 'Fitness (recent)', value: s.recent_fitness == null ? '–' : `${s.recent_fitness}%`, hint: 'last 4 weeks of training' },
+    { label: 'Attendance', value: s.attendance_rate == null ? '–' : `${s.attendance_rate}%`, hint: 'training attendance' },
+    { label: 'Minutes', value: `${s.minutes_played}`, hint: 'tracked match minutes' },
+  ] : []
+
+  return (
+    <div className="fixed inset-0 z-[70] flex items-end justify-center bg-black/60 p-0 sm:items-center sm:p-4" onClick={onClose}>
+      <div
+        className="w-full max-w-md overflow-hidden rounded-t-2xl bg-tm-surface shadow-2xl sm:rounded-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Header */}
+        <div className="flex items-center justify-between border-b border-tm-border px-5 py-4">
+          <div className="min-w-0">
+            <h3 className="truncate text-lg font-bold text-tm-text-1">{player.name}</h3>
+            <p className="text-xs capitalize text-tm-text-3">{String(player.players.position || '').replace(/_/g, ' ') || 'Player'}</p>
+          </div>
+          <div className="flex items-center gap-3">
+            {rating && (
+              <div className="flex flex-col items-center">
+                <span className="text-2xl font-black leading-none text-tm-primary">{rating.overall_rating}</span>
+                <span className="text-[9px] font-bold uppercase tracking-wide text-tm-text-3">Overall</span>
+              </div>
+            )}
+            <button onClick={onClose} className="rounded-full p-1.5 text-tm-text-3 hover:bg-tm-surface-hover hover:text-tm-text-1" aria-label="Close">
+              <X className="h-5 w-5" />
+            </button>
+          </div>
+        </div>
+
+        {/* Armband (captain / vice) — only for players in the squad */}
+        {inSquad && (
+          <div className="flex items-center gap-2 border-b border-tm-border px-5 py-3">
+            <button
+              onClick={() => onSetArmband(isCaptain ? null : 'captain')}
+              className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition-colors ${isCaptain ? 'bg-tm-primary text-tm-on-primary' : 'border border-tm-border text-tm-text-1 hover:bg-tm-surface-hover'}`}
+            >
+              <Crown className="h-3.5 w-3.5" /> {isCaptain ? 'Captain (C)' : 'Make captain'}
+            </button>
+            <button
+              onClick={() => onSetArmband(isVice ? null : 'vice')}
+              className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition-colors ${isVice ? 'bg-tm-secondary text-tm-on-secondary' : 'border border-tm-border text-tm-text-1 hover:bg-tm-surface-hover'}`}
+            >
+              <ShieldHalf className="h-3.5 w-3.5" /> {isVice ? 'Vice-captain (V)' : 'Make vice-captain'}
+            </button>
+          </div>
+        )}
+
+        {/* Stats */}
+        <div className="px-5 py-4">
+          {rating && rating.confidence === 'low' && (
+            <div className="mb-3 flex items-center gap-1.5 rounded-lg bg-warning/10 px-3 py-2 text-[11px] font-semibold text-warning">
+              <AlertTriangle className="h-3.5 w-3.5 flex-shrink-0" /> Low confidence — limited data for this player, so the rating is re-weighted and advisory.
+            </div>
+          )}
+          {s ? (
+            <div className="grid grid-cols-2 gap-2">
+              {rows.map((r) => (
+                <div key={r.label} className="rounded-lg bg-tm-surface-hover px-3 py-2">
+                  <div className="flex items-baseline justify-between gap-1">
+                    <span className="text-[11px] font-semibold uppercase tracking-wide text-tm-text-3">{r.label}</span>
+                    <span className="text-sm font-bold text-tm-text-1">{r.value}</span>
+                  </div>
+                  {r.hint && <p className="mt-0.5 text-[10px] leading-tight text-tm-text-3">{r.hint}</p>}
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="py-6 text-center text-sm text-tm-text-3">No tracked data for this player yet.</p>
+          )}
+
+          {/* What the stats are based on */}
+          <div className="mt-4 flex items-start gap-2 rounded-lg border border-tm-border bg-tm-surface-hover px-3 py-2.5">
+            <Info className="mt-0.5 h-3.5 w-3.5 flex-shrink-0 text-tm-text-3" />
+            <p className="text-[11px] leading-snug text-tm-text-3">
+              These figures come only from the categories TeamMaster tracks for each player: <b className="text-tm-text-2">match stats</b> (tries, carries, tackles, handling errors, minutes), <b className="text-tm-text-2">training attendance &amp; recent fitness</b>, and <b className="text-tm-text-2">caps</b> (including pre-TeamMaster club history). The overall rating weights these by position and is advisory — the coach always decides.
+            </p>
+          </div>
+        </div>
       </div>
     </div>
   )

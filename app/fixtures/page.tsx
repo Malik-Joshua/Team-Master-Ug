@@ -4829,6 +4829,8 @@ export default function FixturesPage() {
                     teamSelections={teamSelections}
                     onSelectionChange={setTeamSelections}
                     onSave={handleSave}
+                    onDownload={selectedMatchId ? () => handleDownloadSquad(selectedMatchId) : undefined}
+                    downloading={!!selectedMatchId && downloadingSquadId === selectedMatchId}
                     format={squadFormat}
                     benchLimit={Math.max(1, maxSquadSize - maxStarting)}
                     injuredPlayerIds={injuredPlayerIds}

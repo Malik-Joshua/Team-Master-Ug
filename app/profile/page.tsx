@@ -3,10 +3,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { toast } from '@/lib/toast'
 import Layout from '@/components/Layout'
-import { User, Mail, Phone, Shield, Camera, Save, Loader2, FileText, HeartPulse, FileSignature } from 'lucide-react'
+import { User, Mail, Phone, Shield, Camera, Save, Loader2, FileText, HeartPulse, FileSignature, Activity } from 'lucide-react'
 import PlayerDocuments from '@/components/PlayerDocuments'
 import PlayerMedical from '@/components/PlayerMedical'
 import PlayerConsents from '@/components/PlayerConsents'
+import FitnessTests from '@/components/FitnessTests'
 import { createClient } from '@/lib/supabase/client'
 import RefreshButton from '@/components/RefreshButton'
 import RoleCard from '@/components/RoleCard'
@@ -414,6 +415,23 @@ export default function ProfilePage() {
                   Kept private — visible only to you, the club physio and admins. Coaches see just allergies and conditions for on-field safety.
                 </p>
                 <PlayerMedical playerId={user.user_id} mode="self" />
+              </div>
+            </div>
+          )}
+
+          {/* Fitness — recorded by the physio/S&C; read-only here. Feeds the
+              fitness part of the player's overall rating. */}
+          {user.role === 'player' && (
+            <div className="overflow-hidden rounded-card border border-tm-border bg-tm-surface shadow-soft">
+              <div className="p-5 sm:p-6">
+                <div className="mb-1 flex items-center gap-2">
+                  <Activity className="h-5 w-5 text-tm-secondary" />
+                  <h2 className="text-lg font-semibold text-tm-text-1">Fitness</h2>
+                </div>
+                <p className="mb-4 text-sm text-tm-text-3">
+                  Your fitness tests, recorded by the club physio. Your latest score feeds the fitness part of your overall rating.
+                </p>
+                <FitnessTests playerId={user.user_id} />
               </div>
             </div>
           )}

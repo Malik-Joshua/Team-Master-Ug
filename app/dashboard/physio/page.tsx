@@ -10,6 +10,7 @@ import DisciplineAlerts from '@/components/DisciplineAlerts'
 import { Activity, AlertCircle, CheckCircle, Clock, Plus, X, Save, Edit, Calendar, Pill, FileText, User, CalendarDays, Trophy, HeartPulse } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import PlayerMedical from '@/components/PlayerMedical'
+import FitnessTests from '@/components/FitnessTests'
 import Link from 'next/link'
 import RefreshButton from '@/components/RefreshButton'
 
@@ -63,6 +64,8 @@ export default function PhysioDashboard() {
   const [showInjuryForm, setShowInjuryForm] = useState(false)
   const [showMedicalModal, setShowMedicalModal] = useState(false)
   const [medicalPlayerId, setMedicalPlayerId] = useState('')
+  const [showFitnessModal, setShowFitnessModal] = useState(false)
+  const [fitnessPlayerId, setFitnessPlayerId] = useState('')
   const [editingInjury, setEditingInjury] = useState<Injury | null>(null)
   const [injuryForm, setInjuryForm] = useState<InjuryForm>({
     player_id: '',
@@ -652,6 +655,15 @@ export default function PhysioDashboard() {
                 <span>Player medical</span>
               </button>
             )}
+            {user?.role === 'physio' && (
+              <button
+                onClick={() => { setFitnessPlayerId(''); setShowFitnessModal(true) }}
+                className="flex items-center space-x-2 px-4 py-2 bg-tm-surface border border-tm-border text-tm-text-1 rounded-[6px] font-semibold hover:bg-tm-surface-hover transition-colors"
+              >
+                <Activity className="w-5 h-5" />
+                <span>Fitness tests</span>
+              </button>
+            )}
             {canRecordInjury && (
               <button
                 onClick={() => {
@@ -1040,6 +1052,35 @@ export default function PhysioDashboard() {
               {medicalPlayerId
                 ? <PlayerMedical key={medicalPlayerId} playerId={medicalPlayerId} mode="staff" />
                 : <p className="text-sm text-tm-text-3">Pick a player to view and edit their medical record.</p>}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showFitnessModal && user?.role === 'physio' && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+          <div className="bg-tm-surface rounded-card shadow-soft max-w-3xl w-full max-h-[90vh] overflow-y-auto">
+            <div className="p-6 border-b border-tm-border flex items-center justify-between">
+              <h3 className="text-2xl font-bold text-tm-text-1 flex items-center gap-2"><Activity className="w-6 h-6 text-tm-secondary" /> Fitness tests</h3>
+              <button onClick={() => setShowFitnessModal(false)} className="text-tm-text-3 hover:text-tm-text-1"><X className="w-6 h-6" /></button>
+            </div>
+            <div className="p-6 space-y-4">
+              <div>
+                <label className="block text-sm font-medium text-tm-text-3 mb-1">Player</label>
+                <select
+                  value={fitnessPlayerId}
+                  onChange={(e) => setFitnessPlayerId(e.target.value)}
+                  className="w-full rounded-[6px] border border-tm-border bg-tm-surface px-3 py-2 text-sm text-tm-text-1 focus:border-tm-secondary focus:outline-none"
+                >
+                  <option value="">Select a player…</option>
+                  {players.map((p) => (
+                    <option key={p.user_id} value={p.user_id}>{p.name}</option>
+                  ))}
+                </select>
+              </div>
+              {fitnessPlayerId
+                ? <FitnessTests key={fitnessPlayerId} playerId={fitnessPlayerId} />
+                : <p className="text-sm text-tm-text-3">Pick a player to record and view their fitness tests.</p>}
             </div>
           </div>
         </div>

@@ -10,7 +10,8 @@ import BirthdayAlert from '@/components/BirthdayAlert'
 import DisciplineAlerts from '@/components/DisciplineAlerts'
 import FixtureCard from '@/components/FixtureCard'
 import MatchDayModal from '@/components/MatchDayModal'
-import { Calendar, Activity, Trophy, Target, AlertCircle, Dumbbell, Edit, X, Save, HeartPulse, Pill, FileText, Clock, CheckCircle, MapPin, ShieldCheck } from 'lucide-react'
+import SelectedTeamModal from '@/components/SelectedTeamModal'
+import { Calendar, Activity, Trophy, Target, AlertCircle, Dumbbell, Edit, X, Save, HeartPulse, Pill, FileText, Clock, CheckCircle, MapPin, ShieldCheck, Users } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import Link from 'next/link'
 import {
@@ -93,6 +94,9 @@ export default function DashboardPage() {
   const [bestGymMetrics, setBestGymMetrics] = useState<any>(null)
   const [loadingBestMetrics, setLoadingBestMetrics] = useState(false)
   const [playerFixtureSelection, setPlayerFixtureSelection] = useState<any>(null)
+  // When set, shows the full "Selected Team" screen for this fixture (same view
+  // the coach sees) so a player can see the whole squad, selected or not.
+  const [viewTeamMatchId, setViewTeamMatchId] = useState<string | null>(null)
   const [loadingPlayerFixture, setLoadingPlayerFixture] = useState(false)
   // The squad this player belongs to (e.g. "Senior Men", "U19 Boys") — shown on
   // their dashboard profile for pride/identity.
@@ -901,6 +905,15 @@ export default function DashboardPage() {
                       </div>
                     </div>
                   )}
+
+                  {playerFixtureSelection.match?.id && (
+                    <button
+                      onClick={() => setViewTeamMatchId(playerFixtureSelection.match.id)}
+                      className="mt-4 inline-flex items-center gap-2 rounded-lg border border-tm-border bg-tm-surface-hover px-4 py-2 text-sm font-semibold text-tm-text-1 hover:bg-tm-surface"
+                    >
+                      <Users className="h-4 w-4" /> View full selected team
+                    </button>
+                  )}
                 </div>
               </div>
             </div>
@@ -980,6 +993,15 @@ export default function DashboardPage() {
                         </div>
                       </div>
                     </div>
+
+                    {playerFixtureSelection.match?.id && (
+                      <button
+                        onClick={() => setViewTeamMatchId(playerFixtureSelection.match.id)}
+                        className="mt-4 inline-flex items-center gap-2 rounded-lg border border-tm-border bg-tm-surface-hover px-4 py-2 text-sm font-semibold text-tm-text-1 hover:bg-tm-surface"
+                      >
+                        <Users className="h-4 w-4" /> View the selected team
+                      </button>
+                    )}
                   </div>
                 </div>
               </div>
@@ -1399,6 +1421,9 @@ export default function DashboardPage() {
             </div>
           </div>
         </div>
+        {viewTeamMatchId && (
+          <SelectedTeamModal matchId={viewTeamMatchId} onClose={() => setViewTeamMatchId(null)} />
+        )}
       </Layout>
     )
   }

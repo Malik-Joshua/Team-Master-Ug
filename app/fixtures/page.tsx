@@ -4560,7 +4560,7 @@ export default function FixturesPage() {
                   </div>
                   <button
                     onClick={() => setUseInteractiveSelector(!useInteractiveSelector)}
-                    className="px-4 py-2 bg-tm-primary text-white rounded-lg text-sm font-medium hover:opacity-90"
+                    className="px-4 py-2 bg-tm-primary text-tm-on-primary rounded-lg text-sm font-medium hover:opacity-90"
                   >
                     {useInteractiveSelector ? 'Switch to List View' : 'Switch to Pitch View'}
                   </button>
@@ -4594,6 +4594,9 @@ export default function FixturesPage() {
                   </div>
                 )}
               </div>
+              {/* The grouped roster list — hidden in Pitch View so the coach is
+                  fully in the drag-and-drop pitch (which has its own player tray). */}
+              {!useInteractiveSelector && (
               <div className="p-6">
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                   {orderedRosterItems.map((item) => {
@@ -4820,6 +4823,7 @@ export default function FixturesPage() {
                   })}
                 </div>
               </div>
+              )}
 
               {/* Interactive Squad Selector - Pitch View */}
               {useInteractiveSelector && (

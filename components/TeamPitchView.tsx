@@ -148,7 +148,9 @@ export function PlayerCard({ sel, stat, number, code, size = 'pitch', rating, lo
           <div className="-mt-0.5 text-[9px] font-bold text-black">{code}</div>
         </div>
         {(sel.is_captain || sel.is_assistant_captain) && (
-          <div className={`absolute top-1 flex h-4 w-4 items-center justify-center rounded-full text-[9px] font-black ring-1 ring-white/70 ${sel.is_captain ? 'bg-tm-primary text-tm-on-primary' : 'bg-amber-500 text-black'} ${showRating ? 'left-1/2 -translate-x-1/2' : 'left-1'}`}>
+          // Captain / vice badge sits directly BELOW the overall-rating chip
+          // (top-left); when there's no rating chip it takes the top-left slot.
+          <div className={`absolute left-1 flex h-4 w-4 items-center justify-center rounded-full text-[9px] font-black ring-1 ring-white/70 ${sel.is_captain ? 'bg-tm-primary text-tm-on-primary' : 'bg-amber-500 text-black'} ${showRating ? 'top-[18px]' : 'top-1'}`}>
             {sel.is_captain ? 'C' : 'V'}
           </div>
         )}

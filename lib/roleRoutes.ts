@@ -13,6 +13,8 @@ const ROLE_DASHBOARD_ROUTES: Record<string, string> = {
   admin: '/dashboard/admin',
   physio: '/dashboard/physio',
   club_captain: '/dashboard/club-captain',
+  secretariat: '/dashboard/secretariat',
+  // sc_coach intentionally omitted — it shares the generic /dashboard (coach view).
 }
 
 /**

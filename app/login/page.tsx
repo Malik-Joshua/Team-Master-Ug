@@ -429,9 +429,11 @@ export default function LoginPage() {
                 { label: 'Asst. Coach', role: 'asst_coach' },
                 { label: 'Player', role: 'player' },
                 { label: 'Physio', role: 'physio' },
+                { label: 'S&C Coach', role: 'sc_coach' },
                 { label: 'Club Captain', role: 'club_captain' },
                 { label: 'Finance Admin', role: 'finance_admin' },
                 { label: 'Team Manager', role: 'data_admin' },
+                { label: 'Secretariat', role: 'secretariat' },
               ].map((btn) => (
                 <button
                   key={btn.role}

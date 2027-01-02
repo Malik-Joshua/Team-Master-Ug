@@ -350,6 +350,21 @@ export default function InteractiveSquadSelector({
     }
     setSelectedId((cur) => (cur === pid ? null : pid))
   }
+  // ---- Compare (dedicated card icon) ----------------------------------------
+  // Tapping the compare icon picks this player as the first of a pair; tapping
+  // another card's compare icon (or any player while in compare mode) opens the
+  // head-to-head. Tapping the same player's icon again cancels. Only two at a
+  // time, and this takes precedence over any in-progress tap-to-place select.
+  const handleCompareClick = (pid: string) => {
+    if (compareFirst === pid) { setCompareFirst(null); return }
+    if (compareFirst) {
+      setComparePair({ a: compareFirst, b: pid })
+      setCompareFirst(null)
+      return
+    }
+    setSelectedId(null)
+    setCompareFirst(pid)
+  }
   const handleZoneTap = (zone: Zone) => {
     if (zone.startsWith('slot-')) {
       const slot = Number(zone.slice(5))
@@ -534,6 +549,8 @@ export default function InteractiveSquadSelector({
                     isCaptain={teamSelections.get(occupantId)?.is_captain}
                     isVice={teamSelections.get(occupantId)?.is_assistant_captain}
                     onViewStats={() => setStatsFor(occupantId)}
+                    onCompare={() => handleCompareClick(occupantId)}
+                    compareActive={compareFirst === occupantId}
                     selected={selectedId === occupantId}
                     onTap={() => {
                       // Comparison mode takes precedence (pick the 2nd player).
@@ -574,6 +591,8 @@ export default function InteractiveSquadSelector({
                   isCaptain={teamSelections.get(pid)?.is_captain}
                   isVice={teamSelections.get(pid)?.is_assistant_captain}
                   onViewStats={() => setStatsFor(pid)}
+                  onCompare={() => handleCompareClick(pid)}
+                  compareActive={compareFirst === pid}
                   selected={selectedId === pid}
                   onTap={() => handleCardTap(pid)}
                 />
@@ -605,6 +624,8 @@ export default function InteractiveSquadSelector({
                 lowConfidence={ratings[p.user_id]?.confidence === 'low'}
                 flag={flagFor(p.user_id)}
                 onViewStats={() => setStatsFor(p.user_id)}
+                onCompare={() => handleCompareClick(p.user_id)}
+                compareActive={compareFirst === p.user_id}
                 selected={selectedId === p.user_id}
                 onTap={() => handleCardTap(p.user_id)}
               />
@@ -655,7 +676,6 @@ export default function InteractiveSquadSelector({
           isCaptain={!!teamSelections.get(statsFor)?.is_captain}
           isVice={!!teamSelections.get(statsFor)?.is_assistant_captain}
           onSetArmband={(role) => setArmband(statsFor, role)}
-          onCompare={() => { setCompareFirst(statsFor); setStatsFor(null); setSelectedId(null) }}
           onClose={() => setStatsFor(null)}
         />
       )}
@@ -704,7 +724,7 @@ export default function InteractiveSquadSelector({
 }
 
 // ---- Draggable card wrapper -------------------------------------------------
-function DraggableCard({ pid, player, number, code, size = 'pitch', rating, lowConfidence, flag, selected, isCaptain, isVice, onTap, onViewStats }: {
+function DraggableCard({ pid, player, number, code, size = 'pitch', rating, lowConfidence, flag, selected, isCaptain, isVice, onTap, onViewStats, onCompare, compareActive }: {
   pid: string
   player: Player
   number: number | string
@@ -718,6 +738,8 @@ function DraggableCard({ pid, player, number, code, size = 'pitch', rating, lowC
   isVice?: boolean
   onTap?: () => void
   onViewStats?: () => void
+  onCompare?: () => void
+  compareActive?: boolean
 }) {
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: pid })
   const sel: Selection = {
@@ -737,6 +759,25 @@ function DraggableCard({ pid, player, number, code, size = 'pitch', rating, lowC
       className={`group/card relative touch-none rounded-lg transition-opacity ${isDragging ? 'opacity-30' : ''} ${selected ? 'ring-2 ring-tm-primary ring-offset-1 ring-offset-tm-surface' : ''}`}
     >
       <PlayerCard sel={sel} number={number} code={code} size={size} rating={rating} lowConfidence={lowConfidence} flag={flag} />
+      {onCompare && (
+        <button
+          type="button"
+          // stopPropagation on pointerdown prevents dnd-kit from starting a drag;
+          // on click prevents the card's tap-to-place/select.
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={(e) => { e.stopPropagation(); onCompare() }}
+          title={compareActive ? 'Cancel comparison' : 'Compare this player with another'}
+          aria-label={compareActive ? `Cancel comparing ${player.name}` : `Compare ${player.name} with another player`}
+          aria-pressed={compareActive}
+          className={`absolute bottom-0.5 left-0.5 z-10 flex h-5 w-5 items-center justify-center rounded-full ring-1 transition-colors ${
+            compareActive
+              ? 'bg-tm-primary text-tm-on-primary ring-tm-primary'
+              : 'bg-black/70 text-white ring-white/50 opacity-80 hover:opacity-100 hover:bg-black'
+          }`}
+        >
+          <GitCompare className="h-3 w-3" />
+        </button>
+      )}
       {onViewStats && (
         <button
           type="button"
@@ -835,14 +876,13 @@ function TrayZone({ category, count, onTap, children }: {
 // ---- Player stats modal (eye icon) -----------------------------------------
 // Shows a player's full stats from the real data TeamMaster tracks, with a note
 // naming those categories, plus captain / vice-captain controls.
-function PlayerStatsModal({ player, rating, inSquad, isCaptain, isVice, onSetArmband, onCompare, onClose }: {
+function PlayerStatsModal({ player, rating, inSquad, isCaptain, isVice, onSetArmband, onClose }: {
   player: Player
   rating?: RatingWithStats
   inSquad: boolean
   isCaptain: boolean
   isVice: boolean
   onSetArmband: (role: 'captain' | 'vice' | null) => void
-  onCompare: () => void
   onClose: () => void
 }) {
   const s = rating?.stats
@@ -888,16 +928,6 @@ function PlayerStatsModal({ player, rating, inSquad, isCaptain, isVice, onSetArm
               <X className="h-5 w-5" />
             </button>
           </div>
-        </div>
-
-        {/* Compare — pick this player, then tap another for a head-to-head */}
-        <div className="border-b border-tm-border px-5 py-3">
-          <button
-            onClick={onCompare}
-            className="flex w-full items-center justify-center gap-2 rounded-lg border border-tm-border px-3 py-2 text-sm font-semibold text-tm-text-1 hover:bg-tm-surface-hover"
-          >
-            <GitCompare className="h-4 w-4 text-tm-primary" /> Compare with another player
-          </button>
         </div>
 
         {/* Armband (captain / vice) — only for players in the squad */}

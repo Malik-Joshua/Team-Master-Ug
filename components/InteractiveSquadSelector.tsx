@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react'
-import { Users, RotateCcw, Save, Undo2, AlertTriangle, Info, Eye, Crown, Download, X, ShieldHalf } from 'lucide-react'
+import { Users, RotateCcw, Save, Undo2, AlertTriangle, Info, Eye, Crown, Download, X, ShieldHalf, GitCompare, UserPlus } from 'lucide-react'
 import {
   DndContext,
   pointerWithin,
@@ -28,6 +28,7 @@ import {
   SLUG_TO_SLOTS,
   slugCategory,
   codeForSlug,
+  initials,
   type Selection,
   type SlotMap,
 } from './TeamPitchView'
@@ -108,6 +109,9 @@ export default function InteractiveSquadSelector({
   const [ratings, setRatings] = useState<Record<string, RatingWithStats>>({})
   const [pending, setPending] = useState<null | { incomingId: string; outgoingId: string; slot: number }>(null)
   const [statsFor, setStatsFor] = useState<string | null>(null) // player_id whose stats modal is open
+  const [pickerSlot, setPickerSlot] = useState<number | null>(null) // empty-slot "pick a player" popup
+  const [compareFirst, setCompareFirst] = useState<string | null>(null) // first player chosen to compare
+  const [comparePair, setComparePair] = useState<null | { a: string; b: string }>(null) // both chosen → panel
 
   // Undo stack + initial snapshot for reset.
   const initialRef = useRef<Map<string, TeamSelection> | null>(null)
@@ -336,16 +340,41 @@ export default function InteractiveSquadSelector({
 
   // ---- Tap-to-place ---------------------------------------------------------
   const handleCardTap = (pid: string) => {
+    // Comparison mode: a first player is chosen; tapping another opens the
+    // head-to-head panel. Tapping the same one cancels. Only two at a time.
+    if (compareFirst) {
+      if (compareFirst === pid) { setCompareFirst(null); return }
+      setComparePair({ a: compareFirst, b: pid })
+      setCompareFirst(null)
+      return
+    }
     setSelectedId((cur) => (cur === pid ? null : pid))
   }
   const handleZoneTap = (zone: Zone) => {
+    if (zone.startsWith('slot-')) {
+      const slot = Number(zone.slice(5))
+      // With a player already picked (tap-to-place), drop them here.
+      if (selectedId) {
+        tryPlace(selectedId, slot)
+        if (!layout.startersBySlot[slot] || layout.startersBySlot[slot] === selectedId) setSelectedId(null)
+        return
+      }
+      // Nothing picked: tapping an EMPTY slot opens the player picker for it.
+      if (!layout.startersBySlot[slot]) setPickerSlot(slot)
+      return
+    }
     if (!selectedId) return
     const pid = selectedId
     if (zone === 'tray') { removeFromSquad(pid); setSelectedId(null); return }
     if (zone === 'bench') { moveToBench(pid); setSelectedId(null); return }
-    const slot = Number(zone.slice(5))
-    tryPlace(pid, slot)
-    if (!layout.startersBySlot[slot] || layout.startersBySlot[slot] === pid) setSelectedId(null)
+  }
+
+  // Fill an empty slot from the picker popup.
+  const fillSlotFromPicker = (pid: string) => {
+    if (pickerSlot == null) return
+    tryPlace(pid, pickerSlot)
+    setPickerSlot(null)
+    setSelectedId(null)
   }
 
   // ---- Drag -----------------------------------------------------------------
@@ -445,10 +474,22 @@ export default function InteractiveSquadSelector({
           </div>
         </div>
 
-        {selectedId && (
+        {selectedId && !compareFirst && (
           <div className="flex items-center gap-2 rounded-lg border border-tm-primary/40 bg-tm-primary/10 px-3 py-2 text-sm text-tm-text-1">
             <Info className="h-4 w-4 text-tm-primary" />
             <span><b>{playerById.get(selectedId)?.name}</b> selected — tap a pitch position, the bench, or the tray to place. Tap again to deselect.</span>
+          </div>
+        )}
+
+        {compareFirst && (
+          <div className="flex items-center justify-between gap-2 rounded-lg border border-tm-primary/40 bg-tm-primary/10 px-3 py-2 text-sm text-tm-text-1">
+            <span className="flex items-center gap-2">
+              <GitCompare className="h-4 w-4 flex-shrink-0 text-tm-primary" />
+              <span>Comparing <b>{playerById.get(compareFirst)?.name}</b> — tap another player to see the head-to-head.</span>
+            </span>
+            <button onClick={() => setCompareFirst(null)} className="flex-shrink-0 rounded-md px-2 py-1 text-xs font-semibold text-tm-text-3 hover:bg-tm-surface-hover hover:text-tm-text-1">
+              Cancel
+            </button>
           </div>
         )}
 
@@ -495,6 +536,8 @@ export default function InteractiveSquadSelector({
                     onViewStats={() => setStatsFor(occupantId)}
                     selected={selectedId === occupantId}
                     onTap={() => {
+                      // Comparison mode takes precedence (pick the 2nd player).
+                      if (compareFirst) { handleCardTap(occupantId); return }
                       // If another player is already picked, tapping this slot's
                       // occupant proposes a swap; otherwise just select them.
                       if (selectedId && selectedId !== occupantId) tryPlace(selectedId, n)
@@ -612,7 +655,38 @@ export default function InteractiveSquadSelector({
           isCaptain={!!teamSelections.get(statsFor)?.is_captain}
           isVice={!!teamSelections.get(statsFor)?.is_assistant_captain}
           onSetArmband={(role) => setArmband(statsFor, role)}
+          onCompare={() => { setCompareFirst(statsFor); setStatsFor(null); setSelectedId(null) }}
           onClose={() => setStatsFor(null)}
+        />
+      )}
+
+      {/* Empty-slot player picker — pick from the fixture's squad pool */}
+      {pickerSlot != null && (
+        <SlotPicker
+          slotLabel={slotLabel(pickerSlot)}
+          players={unselected}
+          ratings={ratings}
+          fitFor={(pid) => fitFor(pid, pickerSlot)}
+          flagFor={flagFor}
+          onPick={fillSlotFromPicker}
+          onClose={() => setPickerSlot(null)}
+        />
+      )}
+
+      {/* Player comparison panel (compare-only reuse of the analysis panel) */}
+      {comparePair && playerById.get(comparePair.a) && playerById.get(comparePair.b) && (
+        <SubstitutionPanel
+          compareOnly
+          outgoing={{ player: playerById.get(comparePair.a)!, rating: ratings[comparePair.a] }}
+          incoming={{ player: playerById.get(comparePair.b)!, rating: ratings[comparePair.b] }}
+          slotLabel=""
+          unit={playerCategory(playerById.get(comparePair.a))}
+          fit="natural"
+          incomingFlag={null}
+          teamSelections={teamSelections}
+          ratings={ratings}
+          onConfirm={() => setComparePair(null)}
+          onCancel={() => setComparePair(null)}
         />
       )}
 
@@ -761,13 +835,14 @@ function TrayZone({ category, count, onTap, children }: {
 // ---- Player stats modal (eye icon) -----------------------------------------
 // Shows a player's full stats from the real data TeamMaster tracks, with a note
 // naming those categories, plus captain / vice-captain controls.
-function PlayerStatsModal({ player, rating, inSquad, isCaptain, isVice, onSetArmband, onClose }: {
+function PlayerStatsModal({ player, rating, inSquad, isCaptain, isVice, onSetArmband, onCompare, onClose }: {
   player: Player
   rating?: RatingWithStats
   inSquad: boolean
   isCaptain: boolean
   isVice: boolean
   onSetArmband: (role: 'captain' | 'vice' | null) => void
+  onCompare: () => void
   onClose: () => void
 }) {
   const s = rating?.stats
@@ -813,6 +888,16 @@ function PlayerStatsModal({ player, rating, inSquad, isCaptain, isVice, onSetArm
               <X className="h-5 w-5" />
             </button>
           </div>
+        </div>
+
+        {/* Compare — pick this player, then tap another for a head-to-head */}
+        <div className="border-b border-tm-border px-5 py-3">
+          <button
+            onClick={onCompare}
+            className="flex w-full items-center justify-center gap-2 rounded-lg border border-tm-border px-3 py-2 text-sm font-semibold text-tm-text-1 hover:bg-tm-surface-hover"
+          >
+            <GitCompare className="h-4 w-4 text-tm-primary" /> Compare with another player
+          </button>
         </div>
 
         {/* Armband (captain / vice) — only for players in the squad */}
@@ -863,6 +948,101 @@ function PlayerStatsModal({ player, rating, inSquad, isCaptain, isVice, onSetArm
               <b className="text-tm-text-2">Form</b> is this season only — it resets each season, so players rebuild it through <b className="text-tm-text-2">match stats</b> (tries, carries, tackles, handling errors, minutes), <b className="text-tm-text-2">training attendance</b> and <b className="text-tm-text-2">fitness</b> (from the physio&apos;s latest test; falls back to attendance until a test is recorded). Caps don&apos;t count toward Form. Early in a season Form sits near the player&apos;s <b className="text-tm-text-2">Career</b> rating and shifts as they play. The rating weights these by position and is advisory — the coach always decides.
             </p>
           </div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+// ---- Empty-slot player picker ----------------------------------------------
+// Opened by tapping an empty pitch position. Lists the fixture's unselected
+// squad players, best fits for that slot first, and fills the slot on pick.
+function SlotPicker({ slotLabel, players, ratings, fitFor, flagFor, onPick, onClose }: {
+  slotLabel: string
+  players: Player[]
+  ratings: Record<string, RatingWithStats>
+  fitFor: (pid: string) => 'natural' | 'unit' | 'out'
+  flagFor: (pid: string) => 'injured' | 'unavailable' | null
+  onPick: (pid: string) => void
+  onClose: () => void
+}) {
+  const fitRank = { natural: 0, unit: 1, out: 2 } as const
+  const sorted = [...players].sort((a, b) => {
+    const fa = fitRank[fitFor(a.user_id)], fb = fitRank[fitFor(b.user_id)]
+    if (fa !== fb) return fa - fb
+    const ra = ratings[a.user_id]?.overall_rating ?? -1
+    const rb = ratings[b.user_id]?.overall_rating ?? -1
+    return rb - ra
+  })
+  const fitBadge = (f: 'natural' | 'unit' | 'out') =>
+    f === 'natural'
+      ? <span className="rounded-full bg-success/15 px-2 py-0.5 text-[10px] font-bold uppercase text-success">Natural</span>
+      : f === 'unit'
+        ? <span className="rounded-full bg-warning/15 px-2 py-0.5 text-[10px] font-bold uppercase text-warning">Same unit</span>
+        : <span className="rounded-full bg-[#E05757]/15 px-2 py-0.5 text-[10px] font-bold uppercase text-[#E05757]">Out of pos.</span>
+
+  return (
+    <div className="fixed inset-0 z-[70] flex items-end justify-center bg-black/60 p-0 sm:items-center sm:p-4" onClick={onClose}>
+      <div className="flex max-h-[85vh] w-full max-w-md flex-col overflow-hidden rounded-t-2xl bg-tm-surface shadow-2xl sm:rounded-2xl" onClick={(e) => e.stopPropagation()}>
+        {/* Header */}
+        <div className="flex items-center justify-between border-b border-tm-border px-5 py-4">
+          <div className="flex items-center gap-2">
+            <UserPlus className="h-5 w-5 text-tm-primary" />
+            <div>
+              <h3 className="text-base font-bold text-tm-text-1">Fill {slotLabel}</h3>
+              <p className="text-[11px] text-tm-text-3">Available players from this fixture&apos;s squads — best fits first</p>
+            </div>
+          </div>
+          <button onClick={onClose} className="rounded-full p-1.5 text-tm-text-3 hover:bg-tm-surface-hover hover:text-tm-text-1" aria-label="Close">
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+
+        {/* List */}
+        <div className="overflow-y-auto px-3 py-3">
+          {sorted.length === 0 ? (
+            <p className="py-8 text-center text-sm text-tm-text-3">No unselected players left in this fixture&apos;s squads.</p>
+          ) : (
+            <ul className="space-y-1.5">
+              {sorted.map((p) => {
+                const fit = fitFor(p.user_id)
+                const flag = flagFor(p.user_id)
+                const rating = ratings[p.user_id]?.overall_rating
+                return (
+                  <li key={p.user_id}>
+                    <button
+                      onClick={() => onPick(p.user_id)}
+                      className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left hover:bg-tm-surface-hover"
+                    >
+                      <div className="flex h-9 w-9 flex-shrink-0 items-center justify-center overflow-hidden rounded-full bg-gradient-to-br from-sky-400 to-cyan-700 text-xs font-bold text-white">
+                        {p.profile_picture_url
+                          // eslint-disable-next-line @next/next/no-img-element
+                          ? <img src={p.profile_picture_url} alt={p.name} className="h-full w-full object-cover object-top" />
+                          : initials(p.name)}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2">
+                          <span className="truncate text-sm font-semibold text-tm-text-1">{p.name}</span>
+                          {flag === 'injured' && <span className="rounded-full bg-[#E05757]/15 px-1.5 py-0.5 text-[9px] font-bold uppercase text-[#E05757]">Injured</span>}
+                          {flag === 'unavailable' && <span className="rounded-full bg-warning/15 px-1.5 py-0.5 text-[9px] font-bold uppercase text-warning">Unavailable</span>}
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <span className="truncate text-[11px] capitalize text-tm-text-3">{String(p.players.position || '').replace(/_/g, ' ') || 'Player'}</span>
+                          {fitBadge(fit)}
+                        </div>
+                      </div>
+                      {typeof rating === 'number' && (
+                        <div className="flex flex-shrink-0 flex-col items-center">
+                          <span className="text-lg font-black leading-none text-tm-primary">{rating}</span>
+                          <span className="text-[8px] font-bold uppercase tracking-wide text-tm-text-3">Form</span>
+                        </div>
+                      )}
+                    </button>
+                  </li>
+                )
+              })}
+            </ul>
+          )}
         </div>
       </div>
     </div>

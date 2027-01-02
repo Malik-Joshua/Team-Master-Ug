@@ -29,6 +29,9 @@ interface Props {
   ratings: Record<string, RatingWithStats>
   onConfirm: () => void
   onCancel: () => void
+  /** Pure head-to-head comparison (no swap): hides slot/swap framing and the
+   *  Confirm action, leaving a neutral two-player stat comparison. */
+  compareOnly?: boolean
 }
 
 // A single comparison row. `lowerIsBetter` flips the colour logic (error rate).
@@ -71,7 +74,7 @@ function Avatar({ p }: { p: Player }) {
 }
 
 export default function SubstitutionPanel({
-  incoming, outgoing, slotLabel, unit, fit, incomingFlag, teamSelections, ratings, onConfirm, onCancel,
+  incoming, outgoing, slotLabel, unit, fit, incomingFlag, teamSelections, ratings, onConfirm, onCancel, compareOnly = false,
 }: Props) {
   // Team + unit average overall rating, before vs after the swap.
   const starterIds = Array.from(teamSelections.values())
@@ -128,8 +131,8 @@ export default function SubstitutionPanel({
   if (incomingFlag === 'injured') risks.push(`${inName} is flagged injured`)
   if (incomingFlag === 'unavailable') risks.push(`${inName} is marked unavailable for this fixture`)
   if (incoming.rating?.confidence === 'low') risks.push(`${inName} has limited data (low confidence)`)
-  if (risks.length) summaryLines.push(`Risks: ${risks.join('; ')}.`)
-  else if (teamDelta != null) summaryLines.push(`Team average rating moves ${fmt1(teamBefore)} → ${fmt1(teamAfter)}.`)
+  if (!compareOnly && risks.length) summaryLines.push(`Risks: ${risks.join('; ')}.`)
+  else if (!compareOnly && teamDelta != null) summaryLines.push(`Team average rating moves ${fmt1(teamBefore)} → ${fmt1(teamAfter)}.`)
 
   return (
     <div className="fixed inset-0 z-[55] flex items-end justify-center bg-black/60 p-0 sm:items-center sm:p-4" onClick={onCancel}>
@@ -141,28 +144,30 @@ export default function SubstitutionPanel({
         <div className="flex items-center justify-between border-b border-tm-border bg-tm-surface-hover px-5 py-3">
           <div className="flex items-center gap-2">
             <ArrowRightLeft className="h-5 w-5 text-tm-primary" />
-            <h2 className="text-base font-bold text-tm-text-1">Substitution analysis</h2>
+            <h2 className="text-base font-bold text-tm-text-1">{compareOnly ? 'Player comparison' : 'Substitution analysis'}</h2>
           </div>
           <button onClick={onCancel} className="text-tm-text-3 hover:text-tm-text-1"><X className="h-5 w-5" /></button>
         </div>
 
         <div className="overflow-y-auto px-5 py-4">
-          <p className="mb-3 text-center text-xs font-medium uppercase tracking-wide text-tm-text-3">
-            Proposed at {slotLabel}
-          </p>
+          {!compareOnly && (
+            <p className="mb-3 text-center text-xs font-medium uppercase tracking-wide text-tm-text-3">
+              Proposed at {slotLabel}
+            </p>
+          )}
 
           {/* Player headers */}
           <div className="mb-4 grid grid-cols-[1fr_auto_1fr] items-center gap-2">
             <div className="flex flex-col items-center gap-1 rounded-lg bg-tm-surface-hover p-3">
               <Avatar p={outgoing.player} />
               <div className="text-center text-sm font-semibold text-tm-text-1">{outgoing.player.name}</div>
-              <div className="text-[11px] uppercase text-tm-text-3">Out</div>
+              {!compareOnly && <div className="text-[11px] uppercase text-tm-text-3">Out</div>}
             </div>
             <ArrowRightLeft className="h-5 w-5 text-tm-text-3" />
-            <div className="flex flex-col items-center gap-1 rounded-lg bg-tm-primary/10 p-3 ring-1 ring-tm-primary/30">
+            <div className={`flex flex-col items-center gap-1 rounded-lg p-3 ${compareOnly ? 'bg-tm-surface-hover' : 'bg-tm-primary/10 ring-1 ring-tm-primary/30'}`}>
               <Avatar p={incoming.player} />
               <div className="text-center text-sm font-semibold text-tm-text-1">{incoming.player.name}</div>
-              <div className="text-[11px] uppercase text-tm-primary">In</div>
+              {!compareOnly && <div className="text-[11px] uppercase text-tm-primary">In</div>}
             </div>
           </div>
 
@@ -197,7 +202,8 @@ export default function SubstitutionPanel({
           </div>
           <p className="mt-1 text-center text-[10px] text-tm-text-3">Lower error rate is better. Green = {incoming.player.name.split(' ')[0]} is stronger.</p>
 
-          {/* Squad effect */}
+          {/* Squad effect — swap-specific, hidden in a pure comparison */}
+          {!compareOnly && (
           <div className="mt-4 grid grid-cols-2 gap-3">
             <div className="rounded-lg border border-tm-border bg-tm-surface-hover p-3">
               <div className="text-[11px] uppercase tracking-wide text-tm-text-3">Team avg rating</div>
@@ -215,6 +221,7 @@ export default function SubstitutionPanel({
               </div>
             </div>
           </div>
+          )}
 
           {/* Plain-language summary */}
           <div className="mt-4 rounded-lg border border-tm-border bg-tm-bg p-3">
@@ -239,12 +246,20 @@ export default function SubstitutionPanel({
 
         {/* Actions */}
         <div className="flex gap-3 border-t border-tm-border bg-tm-surface p-4">
-          <button onClick={onConfirm} className="flex-1 rounded-lg bg-tm-primary px-4 py-3 text-sm font-semibold text-tm-on-primary hover:opacity-90">
-            Confirm swap
-          </button>
-          <button onClick={onCancel} className="rounded-lg bg-tm-surface-hover px-5 py-3 text-sm font-semibold text-tm-text-1 hover:bg-tm-bg">
-            Cancel
-          </button>
+          {compareOnly ? (
+            <button onClick={onCancel} className="flex-1 rounded-lg bg-tm-primary px-4 py-3 text-sm font-semibold text-tm-on-primary hover:opacity-90">
+              Close
+            </button>
+          ) : (
+            <>
+              <button onClick={onConfirm} className="flex-1 rounded-lg bg-tm-primary px-4 py-3 text-sm font-semibold text-tm-on-primary hover:opacity-90">
+                Confirm swap
+              </button>
+              <button onClick={onCancel} className="rounded-lg bg-tm-surface-hover px-5 py-3 text-sm font-semibold text-tm-text-1 hover:bg-tm-bg">
+                Cancel
+              </button>
+            </>
+          )}
         </div>
       </div>
     </div>

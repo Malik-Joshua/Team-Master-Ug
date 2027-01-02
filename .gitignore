@@ -45,3 +45,6 @@ team-master-*.html
 team_master_*.html
 # Local Claude settings
 .claude/settings.local.json
+
+# Local demo account credentials (never commit)
+DEMO-CREDENTIALS.md

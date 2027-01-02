@@ -13,8 +13,13 @@ export const ROLE_LIMITS = {
   // role gets notified — see notifyOtherCoaches() in lib/notify-coaches.ts —
   // so the two don't make conflicting entries for the same fixture.
   asst_coach: 10,
+  // Strength & Conditioning coach: shares the Coach dashboard/permissions and
+  // is squad-assignable, but owns the Fitness feature (recording fitness tests).
+  sc_coach: 10,
   physio: 10,
   club_captain: 5,
+  // Secretariat: the club's administrative coordination department.
+  secretariat: 5,
 } as const
 
 export type Role = keyof typeof ROLE_LIMITS
@@ -53,7 +58,7 @@ export function checkRoleLimit(currentCount: number, role: Role): {
  */
 export function getRoleLimitErrorMessage(role: Role, currentCount: number): string {
   const limit = getRoleLimit(role)
-  const roleName = role === 'data_admin' ? 'Team Manager' : role === 'finance_admin' ? 'Finance Admin' : role === 'club_captain' ? 'Club Captain' : role === 'asst_coach' ? 'Assistant Coach' : role.charAt(0).toUpperCase() + role.slice(1)
+  const roleName = role === 'data_admin' ? 'Team Manager' : role === 'finance_admin' ? 'Finance Admin' : role === 'club_captain' ? 'Club Captain' : role === 'asst_coach' ? 'Assistant Coach' : role === 'sc_coach' ? 'S&C Coach' : role === 'secretariat' ? 'Secretariat' : role.charAt(0).toUpperCase() + role.slice(1)
   
   return `Cannot add more ${roleName}s. The limit is ${limit} and you currently have ${currentCount}. Please remove an existing ${roleName} or contact the system administrator.`
 }

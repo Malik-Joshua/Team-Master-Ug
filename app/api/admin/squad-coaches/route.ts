@@ -5,7 +5,7 @@ import { createClient as createServiceClient } from '@supabase/supabase-js'
 export const dynamic = 'force-dynamic'
 
 const AGE_GROUPS = ['U13', 'U15', 'U17', 'U19', 'Senior']
-const COACH_ROLES = ['coach', 'asst_coach']
+const COACH_ROLES = ['coach', 'asst_coach', 'sc_coach']
 
 // The squad_coaches table is missing until migration 067 runs. Postgres reports
 // 42P01, PostgREST reports PGRST205 ("could not find the table in schema cache").

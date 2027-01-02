@@ -141,6 +141,14 @@ export default function DashboardPage() {
           if (profile) {
             // Check if player has a linked club_captain account BEFORE setting user
             let effectiveProfile = profile
+            // The S&C coach shares the Coach dashboard UI/UX. Normalise the role
+            // to 'coach' for this page's own view branching and data loading so
+            // the full coach dashboard renders. The sidebar (rendered by Layout,
+            // which fetches the real role independently) still shows the S&C
+            // coach's own nav, including the Fitness feature.
+            if (profile.role === 'sc_coach') {
+              effectiveProfile = { ...profile, role: 'coach' }
+            }
             if (profile.role === 'player') {
               const { data: clubCaptainProfile, error: linkError } = await supabase
                 .from('user_profiles')
@@ -711,6 +719,9 @@ export default function DashboardPage() {
         return
       } else if (user.role === 'club_captain') {
         router.push('/dashboard/club-captain')
+        return
+      } else if (user.role === 'secretariat') {
+        router.push('/dashboard/secretariat')
         return
       }
     }

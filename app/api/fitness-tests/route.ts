@@ -5,8 +5,8 @@ import { seasonYearOfDate } from '@/lib/season'
 
 export const dynamic = 'force-dynamic'
 
-const WRITE_ROLES = ['physio', 'admin', 'data_admin']
-const VIEW_ROLES = ['physio', 'admin', 'data_admin', 'coach', 'asst_coach']
+const WRITE_ROLES = ['physio', 'sc_coach', 'admin', 'data_admin']
+const VIEW_ROLES = ['physio', 'sc_coach', 'admin', 'data_admin', 'coach', 'asst_coach']
 
 // PostgREST reports a missing table as "Could not find the table ... in the
 // schema cache"; raw Postgres says "relation ... does not exist". Match both.
@@ -78,7 +78,7 @@ export async function POST(request: NextRequest) {
     const a = await auth()
     if ('error' in a) return NextResponse.json({ error: a.error }, { status: a.status })
     if (!WRITE_ROLES.includes(a.role)) {
-      return NextResponse.json({ error: 'Only the physio or an admin can record fitness tests' }, { status: 403 })
+      return NextResponse.json({ error: 'Only the physio, S&C coach or an admin can record fitness tests' }, { status: 403 })
     }
     const sa = admin()
     if (!sa) return NextResponse.json({ error: 'Server configuration error' }, { status: 500 })

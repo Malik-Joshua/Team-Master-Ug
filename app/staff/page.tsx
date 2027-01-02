@@ -19,10 +19,13 @@ interface StaffMember {
 const ROLE_LABELS: Record<string, string> = {
   admin: 'Admin',
   coach: 'Coach',
+  asst_coach: 'Assistant Coach',
+  sc_coach: 'S&C Coach',
   data_admin: 'Team Manager',
   finance_admin: 'Finance Admin',
   physio: 'Physio',
   club_captain: 'Club Captain',
+  secretariat: 'Secretariat',
 }
 
 type ConfirmAction = { member: StaffMember; action: 'suspend' | 'fire' | 'reinstate' } | null
@@ -426,9 +429,11 @@ export default function StaffPage() {
                     <option value="admin">Admin</option>
                     <option value="coach">Coach</option>
                     <option value="asst_coach">Assistant Coach</option>
+                    <option value="sc_coach">S&amp;C Coach</option>
                     <option value="data_admin">Team Manager</option>
                     <option value="finance_admin">Finance Admin</option>
                     <option value="physio">Physio</option>
+                    <option value="secretariat">Secretariat</option>
                   </select>
                   <p className="text-xs text-tm-text-3 mt-1">You can add more than one person per role — they&apos;ll be numbered (e.g. &quot;Admin #2&quot;).</p>
                 </div>
